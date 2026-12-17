@@ -1,0 +1,50 @@
+# Builds a Windows installer from any branch WITHOUT publishing a release,
+# so a build can be tried on a PC before anyone is told there is an update.
+# Start it by pushing a tag that begins with "test-":
+#
+#   git tag test-0.2.0-1 && git push origin test-0.2.0-1
+#
+# (GitHub only offers a manual "Run workflow" for files on the default
+# branch, and releases here ride side branches, hence the tag. release.yml
+# listens for "v*" tags only, so a test tag never publishes anything.)
+#
+# The .msi is attached to the run as an artifact ("AVPlayback-windows-test").
+# It is not signed for the updater and installed copies never hear about it.
+name: test-build
+
+on:
+  push:
+    tags: ["test-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: |
+          pnpm install
+          pnpm --dir desktop-ui install
+
+      # Only the .msi: the updater bundle is what needs the signing key.
+      - name: Build
+        run: pnpm tauri build --bundles msi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AVPlayback-windows-test
+          path: src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error

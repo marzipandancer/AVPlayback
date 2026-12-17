@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AVPlayback — Cheat Sheet</title>
+<style>
+  :root {
+    --bg: #12151b;
+    --panel: #1a1e27;
+    --panel-2: #20252f;
+    --line: #2c323e;
+    --text: #d8dce4;
+    --dim: #8b93a3;
+    --amber: #f2b134;
+    --green: #4fc26b;
+    --red: #e05252;
+    --blue: #5aa2e0;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
+
+  .bars { display: flex; height: 6px; }
+  .bars span { flex: 1; }
+  .bars span:nth-child(1){background:#c0c0c0}
+  .bars span:nth-child(2){background:#c0c000}
+  .bars span:nth-child(3){background:#00c0c0}
+  .bars span:nth-child(4){background:#00c000}
+  .bars span:nth-child(5){background:#c000c0}
+  .bars span:nth-child(6){background:#c00000}
+  .bars span:nth-child(7){background:#0000c0}
+
+  header { padding: 28px 24px 20px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; max-width: 980px; margin: 0 auto; }
+  header h1 { font-size: 26px; letter-spacing: -0.02em; font-weight: 700; }
+  header .meta { color: var(--dim); font-size: 13px; font-family: var(--mono); }
+
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(18,21,27,0.94); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  nav .inner { max-width: 980px; margin: 0 auto; display: flex; gap: 4px; overflow-x: auto; padding: 8px 20px; }
+  nav a { color: var(--dim); text-decoration: none; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
+  nav a:hover, nav a:focus-visible { color: var(--text); background: var(--panel-2); }
+
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 80px; }
+  section { margin-bottom: 44px; scroll-margin-top: 60px; }
+  section > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--amber); margin-bottom: 14px; font-family: var(--mono); display: flex; align-items: center; gap: 10px; }
+  section > h2::after { content:""; flex:1; height:1px; background: var(--line); }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+  .card h3 { font-size: 15px; margin-bottom: 8px; }
+  .card p { margin-top: 6px; }
+  .card p.note { color: var(--dim); font-size: 13.5px; margin-top: 8px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  td, th { padding: 9px 12px; text-align: left; vertical-align: top; }
+  th { font-family: var(--mono); font-size: 11.5px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+  tbody tr { border-top: 1px solid var(--line); }
+  .tscroll { overflow-x: auto; margin-top: 10px; }
+  .tscroll td.label { min-width: 150px; }
+  td.label { font-weight: 600; width: 34%; }
+  td.label small { display:block; font-weight: 400; color: var(--dim); font-size: 12.5px; }
+  td.num, th.num { text-align: right; font-family: var(--mono); font-size: 13.5px; white-space: nowrap; }
+  td a { color: var(--blue); text-decoration: none; font-family: var(--mono); font-size: 13.5px; word-break: break-all; }
+  .badge { display: inline-block; font-size: 11px; font-family: var(--mono); padding: 1px 7px; border-radius: 20px; margin-left: 6px; vertical-align: 1px; }
+  .badge.live { background: rgba(79,194,107,.15); color: var(--green); border: 1px solid rgba(79,194,107,.4); }
+  .badge.sunset { background: rgba(139,147,163,.12); color: var(--dim); border: 1px solid var(--line); }
+  .badge.frozen { background: rgba(90,162,224,.12); color: var(--blue); border: 1px solid rgba(90,162,224,.35); }
+  .badge.new { background: rgba(79,194,107,.15); color: var(--green); border: 1px solid rgba(79,194,107,.4); }
+
+  .info { display: flex; gap: 10px; align-items: baseline; background: rgba(90,162,224,.08); border: 1px solid rgba(90,162,224,.3); border-radius: 8px; padding: 12px 14px; margin-top: 12px; }
+  .info .dot { color: var(--blue); font-weight: 700; }
+  .alert { display: flex; gap: 10px; align-items: baseline; background: rgba(224,82,82,.08); border: 1px solid rgba(224,82,82,.35); border-radius: 8px; padding: 12px 14px; margin-top: 12px; }
+  .alert .dot { color: var(--red); font-weight: 700; }
+
+  .copyblock { position: relative; background: #0d1015; border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; }
+  .copyblock pre { font-family: var(--mono); font-size: 13px; line-height: 1.6; padding: 14px 96px 14px 14px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; color: #cdd4e0; }
+  .copybtn { position: absolute; top: 8px; right: 8px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font-family: var(--sans); font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 6px; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+  .copybtn:hover, .copybtn:focus-visible { background: #2a3140; }
+  .copybtn.copied { background: rgba(79,194,107,.18); color: var(--green); border-color: rgba(79,194,107,.5); }
+
+  ol.steps { padding-left: 22px; }
+  ol.steps li { padding: 6px 0 6px 4px; }
+  ol.steps li b { color: #fff; }
+  ul.rules { list-style: none; }
+  ul.rules li { padding: 10px 0 10px 26px; position: relative; border-top: 1px solid var(--line); }
+  ul.rules li:first-child { border-top: none; }
+  ul.rules li::before { content: "▸"; position: absolute; left: 4px; color: var(--amber); }
+  ul.rules b { color: #fff; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #0d1015; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
+  .flow .chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 16px; padding: 4px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .flow .arr { color: var(--amber); font-family: var(--mono); }
+  .figcap { color: var(--dim); font-size: 12.5px; font-family: var(--mono); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+
+  .timeline { list-style: none; }
+  .timeline li { display: flex; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .timeline li:first-child { border-top: none; }
+  .timeline .when { font-family: var(--mono); font-size: 12.5px; color: var(--amber); min-width: 110px; padding-top: 2px; }
+  .timeline .when.done { color: var(--green); }
+  .timeline .when.wait { color: var(--dim); }
+
+  footer { max-width: 980px; margin: 0 auto; padding: 0 20px 40px; color: var(--dim); font-size: 12.5px; font-family: var(--mono); }
+
+  @media (max-width: 640px) {
+    td.label { width: auto; }
+    td, td code { overflow-wrap: anywhere; }
+    .tscroll td, .tscroll th { overflow-wrap: normal; }
+    td, th { padding: 8px 8px; }
+    .copyblock pre { padding-right: 14px; padding-top: 40px; }
+    .split { grid-template-columns: 1fr; }
+  }
+
+  @media print {
+    body { background: #fff; color: #111; }
+    .bars, nav, .copybtn { display: none; }
+    header { border-bottom-color: #ccc; }
+    header .meta, .card p.note, .figcap { color: #555; }
+    section > h2 { color: #111; }
+    section > h2::after { background: #ccc; }
+    .card, .copyblock, code, .flow .chip { background: #fff; border-color: #ddd; }
+    .copyblock pre, code, td a, ul.rules b, ol.steps li b { color: #111; }
+    .copyblock pre { padding-right: 14px; }
+    .tscroll { overflow: visible; }
+    tbody tr, ul.rules li, .timeline li { border-top-color: #ddd; }
+    .alert { background: #fff; border-color: #c33; }
+    .info { background: #fff; border-color: #59e; }
+    .alert .dot { color: #c33; }
+    .info .dot, .timeline .when, .flow .arr { color: #333; }
+  }
+
+  /* Mutation (2026-12-17, AVPlayback): keycaps. Hotkeys read faster as keys
+     than as a two-column table when the sheet is taped inside a road case. */
+  .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 16px; margin-top: 6px; }
+  .keys div { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  kbd { display: inline-block; min-width: 34px; text-align: center; font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: #fff; background: var(--panel-2); border: 1px solid #47505f; border-bottom-width: 3px; border-radius: 6px; padding: 3px 8px; white-space: nowrap; }
+  /* Mutation (2026-12-17, AVPlayback): Stream Deck key swatches in the key's own colours. */
+  .sdkeys { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+  .sdkeys span { width: 74px; height: 74px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 700 12px/1.15 var(--sans); color: #fff; text-align: center; }
+  .sdkeys span small { font-weight: 400; font-size: 9.5px; opacity: .85; margin-top: 3px; }
+  @media print { kbd { background: #fff; color: #111; border-color: #999; } .sdkeys span { border: 1px solid #999; color: #111 !important; background: #fff !important; } }
+</style>
+</head>
+<body>
+<div class="bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+<header>
+  <h1>AVPlayback</h1>
+  <div class="meta">repo ~/AVPlayback · this work: ~/.jensticle-worktrees/avplayback-ui-fixes (branch show-ready) · ports 3100 / 4647 / 7000 / 3101 · 0.2.0 built, on GitHub, not released · updated 2026-12-17 · the in-app guide (Help) is the operator's manual</div>
+</header>
+<nav><div class="inner">
+  <a href="#where">Where it lives</a>
+  <a href="#show">Show day</a>
+  <a href="#formats">Formats</a>
+  <a href="#backup">Main + backup</a>
+  <a href="#span">Span</a>
+  <a href="#keys">Keys</a>
+  <a href="#remote">Remote / API</a>
+  <a href="#commands">Commands</a>
+  <a href="#rules">Settled rules</a>
+  <a href="#fixes">Fixes</a>
+  <a href="#setup">Setup</a>
+  <a href="#files">Key files</a>
+  <a href="#secrets">Secrets</a>
+  <a href="#state">Dates &amp; state</a>
+</div></nav>
+<main>
+
+<section id="where">
+  <h2>Where it lives</h2>
+  <div class="card">
+    <div class="tscroll"><table>
+      <thead><tr><th>What</th><th>Address</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td class="label">Control surface <span class="badge live">live</span></td><td><code>http://&lt;deck-ip&gt;:3100/control</code></td><td>Same controls as the app window, from any browser on the network.</td></tr>
+        <tr><td class="label">Output / confidence <span class="badge live">live</span></td><td><code>http://&lt;deck-ip&gt;:3100/output</code></td><td>Click once to allow sound; then it follows every take.</td></tr>
+        <tr><td class="label">Operator guide <span class="badge live">live</span></td><td><code>http://&lt;deck-ip&gt;:3100/help</code></td><td>The Help button. Carries the Stream Deck plugin download.</td></tr>
+        <tr><td class="label">Stream Deck plugin <span class="badge live">0.2.0</span></td><td><code>http://&lt;deck-ip&gt;:3100/streamdeck-plugin</code></td><td>The installable file. Not on Elgato's store.</td></tr>
+        <tr><td class="label">JSON control <span class="badge live">live</span></td><td><code>ws://&lt;deck-ip&gt;:3100/ws</code></td><td>Every message in = whole state. Every message out = one command.</td></tr>
+        <tr><td class="label">PlaybackPro protocol <span class="badge live">live</span></td><td><code>TCP 4647</code> · <code>UDP 7000</code></td><td>Companion's stock “DT Videolabs PlaybackPro Plus” module.</td></tr>
+        <tr><td class="label">Deck discovery <span class="badge live">live</span></td><td><code>UDP 3101</code></td><td>Beacons for Backup Sync. Broadcast: same subnet only.</td></tr>
+        <tr><td class="label">Downloads</td><td><a href="https://github.com/marzipandancer/AVPlayback/releases">github.com/marzipandancer/AVPlayback/releases</a></td><td>Newest there is <b>0.1.6</b>. 0.2.0 isn't published.</td></tr>
+        <tr><td class="label">Timeline mode <span class="badge frozen">parked</span></td><td><code>~/AVPlayback</code> branch <code>timeline-wip</code></td><td>Unfinished “Pixera-lite”. Not in 0.2.0. Leave it alone.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="info"><span class="dot">i</span><div>The deck's IP is at the bottom of its window (Server IP). Two copies on one machine: the second one says its port is in use in a red strip and picks nothing by itself; give it another port in ⚙ → Network Configuration.</div></div>
+  </div>
+</section>
+
+<section id="show">
+  <h2>Show day</h2>
+  <div class="card">
+    <div class="flow">
+      <span class="chip">Add files</span><span class="arr">→</span>
+      <span class="chip">Fix every ⚠</span><span class="arr">→</span>
+      <span class="chip">Launch Output</span><span class="arr">→</span>
+      <span class="chip">Cue</span><span class="arr">→</span>
+      <span class="chip">TAKE</span><span class="arr">→</span>
+      <span class="chip">Show Lock</span>
+    </div>
+    <ol class="steps" style="margin-top:10px">
+      <li><b>Load in.</b> Drop the files on the window. Wait for every clip to show a duration.</li>
+      <li><b>Fix every ⚠ now.</b> Select the clip: the strip under the playlist says why (won't play, no sound, cut short) and has the Convert button. Seconds for a rewrap, about real time for a re-encode.</li>
+      <li><b>Launch Output.</b> Wrong display? ⚙ → Output Display → <b>Identify</b>, pick the number, <b>Update</b>.</li>
+      <li><b>Set the end mode</b> (Hold / Black / Play Next / Cue Next) and tick <b>⟳ LOOP</b> on walk-in loops.</li>
+      <li><b>Run every clip once</b> with <b>Last 10</b> to see each ending and what happens after it.</li>
+      <li><b>Backup deck?</b> Pick it under Backup Sync, have its operator click <b>Accept</b>, wait for <b>mirrored</b>, then <b>sync-rolling · backup level</b>.</li>
+      <li><b>Show Lock on.</b> From here only TAKE, Pause, KILL, cueing and audio work, from every controller.</li>
+      <li><b>After the show:</b> Show Lock off. ⚙ → This Machine → Show Log has the record of what was sent when.</li>
+    </ol>
+    <div class="alert"><span class="dot">!</span><div><b>Quitting drops the picture.</b> The app asks first when a clip is on the output (Keep Running / Quit). Closing the control window is quitting.</div></div>
+  </div>
+</section>
+
+<section id="formats">
+  <h2>Formats</h2>
+  <div class="card">
+    <h3>Ask for this, and nothing needs converting</h3>
+    <p><b>H.264 video + AAC sound in an .mp4 or .mov</b>, at the wall's or projector's resolution and frame rate. Plays on every machine and in web remotes.</p>
+    <p class="note">Text for the client email:</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>Please deliver video as H.264 with AAC audio in an .mp4 (or .mov), at 1920x1080 and 29.97 or 59.94 frames per second unless we have told you a different size. ProRes .mov is also fine. Please avoid .mkv, .avi and .wmv.</pre></div>
+    <div class="tscroll"><table>
+      <thead><tr><th>On this Mac (measured 12/17)</th><th>Plays</th><th>Doesn't</th></tr></thead>
+      <tbody>
+        <tr><td class="label">Containers</td><td>.mp4 .mov .webm .ts .mpg</td><td>.mkv .avi .wmv .mxf .flv</td></tr>
+        <tr><td class="label">Video</td><td>H.264 (incl. 4:2:2 10-bit), HEVC (8/10-bit), ProRes, AV1, VP9, VP8, MPEG-4, MPEG-2, MJPEG</td><td>DNxHR</td></tr>
+        <tr><td class="label">Sound</td><td>AAC, MP3, PCM, ALAC, FLAC, AC-3, E-AC-3, Opus, Vorbis</td><td>DTS (plays silent)</td></tr>
+      </tbody>
+    </table></div>
+    <div class="info"><span class="dot">i</span><div>That table is this Mac's. <b>The Formats button in the app shows the list for whatever machine it's running on</b>, measured at startup by playing a built-in sample of each. Windows has not been measured yet; expect no ProRes there.</div></div>
+  </div>
+  <div class="card">
+    <h3>Convert, in the app</h3>
+    <div class="tscroll"><table>
+      <thead><tr><th>Button</th><th>Use it for</th><th>Speed</th></tr></thead>
+      <tbody>
+        <tr><td class="label">Convert (rewrap, fast)</td><td>.mkv / .avi whose picture is already playable. Picture untouched.</td><td>Seconds</td></tr>
+        <tr><td class="label">Convert to H.264</td><td>WMV, DNxHR, and anything else that still won't play.</td><td>About real time</td></tr>
+        <tr><td class="label">Make a trimmed copy</td><td>A looping clip with in/out points: makes the loop seamless.</td><td>Short</td></tr>
+        <tr><td class="label">Re-encode for fast jumps</td><td>Files with keyframes seconds apart (slow restarts and jumps).</td><td>About real time</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">Result: <code>name.avplayback.mp4</code> beside the original. The original is never changed. Needs ffmpeg on the machine (see Setup).</p>
+  </div>
+</section>
+
+<section id="backup">
+  <h2>Main + backup</h2>
+  <div class="card">
+    <div class="flow">
+      <span class="chip">Main: pick backup</span><span class="arr">→</span>
+      <span class="chip">Backup: Accept</span><span class="arr">→</span>
+      <span class="chip">uploading n/n</span><span class="arr">→</span>
+      <span class="chip">mirrored</span><span class="arr">→</span>
+      <span class="chip">sync-rolling · backup level</span>
+    </div>
+    <ul class="rules" style="margin-top:8px">
+      <li><b>Only the main is driven.</b> Window, Stream Deck, Companion: all point at the main. It passes every cue, take, pause and jump to the backup.</li>
+      <li><b>The backup is the one that adjusts.</b> It compares clocks with the main five times a second and eases its own speed until level. The main never changes for the backup.</li>
+      <li><b>Media copies itself</b> to the backup. Big files take as long as the network takes: before doors.</li>
+      <li><b>Stop Following</b> on the backup leaves it playing. <b>Restore My Playlist</b> brings back what it had before.</li>
+      <li><b>Same version on both.</b> The main warns in a strip when they differ.</li>
+    </ul>
+    <div class="info"><span class="dot">i</span><div>Measured 12/17 with two copies on one Mac: the backup settles within 2 ms of the main and stays inside a frame. Two separate machines over a real network have <b>not</b> been measured yet.</div></div>
+  </div>
+</section>
+
+<section id="span">
+  <h2>Span (one canvas over several outputs)</h2>
+  <div class="card">
+    <p>⚙ → Output Display → <b>Span Displays as One Canvas</b>, tick the displays. Works with whatever the computer sees as separate displays: a dock, USB-C adapters, graphics-card ports. Arrange them edge to edge in the system's display settings first, same scaling on each.</p>
+    <div class="split" style="margin-top:12px">
+      <div>
+        <h3>Mac</h3>
+        <ol class="steps">
+          <li>System Settings → Desktop &amp; Dock → Mission Control → <b>Displays have separate Spaces: off</b>.</li>
+          <li><b>Log out and back in</b> (the setting only applies then).</li>
+          <li>Arrange the displays side by side, then tick them in AVPlayback.</li>
+        </ol>
+        <p class="note">Check from Terminal. <code>1</code> = the setting is off and spanning is allowed. <code>0</code> or “does not exist” = still on:</p>
+        <div class="copyblock"><button class="copybtn">Copy</button><pre>defaults read com.apple.spaces spans-displays</pre></div>
+      </div>
+      <div>
+        <h3>PC</h3>
+        <ol class="steps">
+          <li>Settings → System → Display: arrange side by side, <b>Scale 100%</b> on the outputs.</li>
+          <li>Tick the displays in AVPlayback.</li>
+        </ol>
+        <p class="note">Not yet tried on a PC. The graphics driver's own spanning (NVIDIA Surround, AMD Eyefinity) also works: the OS then sees one big display and no AVPlayback setting is needed.</p>
+      </div>
+    </div>
+    <div class="alert"><span class="dot">!</span><div><b>A span that includes the laptop screen covers the control window.</b> The app warns before it happens. Run from Stream Deck, a web remote or hotkeys; <b>Esc on the output ends the span</b>.</div></div>
+    <div class="info"><span class="dot">i</span><div>On this Mac the output window was measured at the full canvas size (4288 × 1511) on top of everything. Holding across two displays needs the Spaces setting off, which wasn't changed here, so that last step is <b>unverified on real hardware</b>.</div></div>
+  </div>
+</section>
+
+<section id="keys">
+  <h2>Keys</h2>
+  <div class="card">
+    <h3>Hotkeys (defaults; ⚙ → Hotkeys to change)</h3>
+    <div class="keys">
+      <div><kbd>Space</kbd> Take the cued clip</div>
+      <div><kbd>P</kbd> Pause / Resume</div>
+      <div><kbd>K</kbd> Kill to black</div>
+      <div><kbd>R</kbd> Restart clip</div>
+      <div><kbd>↑</kbd><kbd>↓</kbd> Cue previous / next</div>
+      <div><kbd>←</kbd><kbd>→</kbd> Jump ∓10 s</div>
+      <div><kbd>I</kbd><kbd>O</kbd> Mark in / out</div>
+      <div><kbd>L</kbd> Launch output</div>
+      <div><kbd>F</kbd> Fullscreen on/off</div>
+      <div><kbd>Esc</kbd> on the output: end a span</div>
+    </div>
+    <p class="note">They work in the control window and the output window. A text field you're typing in keeps the keys. Show Lock blocks R, the arrows' jumps, I, O and F.</p>
+  </div>
+  <div class="card">
+    <h3>Stream Deck plugin (direct, no Companion)</h3>
+    <div class="sdkeys">
+      <span style="background:#1d7a2e">TAKE<small>clip name</small></span>
+      <span style="background:#b07a00">PAUSE</span>
+      <span style="background:#b3261e">KILL</span>
+      <span style="background:#c0281f">3 Opener<small>ON AIR</small></span>
+      <span style="background:#2b3036;box-shadow:inset 0 0 0 4px #f2b134">4 Awards<small>cued</small></span>
+      <span style="background:#000;font-family:var(--mono);font-size:17px">01:27<small>remaining</small></span>
+      <span style="background:#3a3f46">CUE<br>NEXT ▼</span>
+      <span style="background:#b07a00">SHOW<br>LOCKED</span>
+      <span style="background:#1b1b1b;color:#777">TAKE<small>no link</small></span>
+    </div>
+    <ol class="steps">
+      <li>On the computer with the Stream Deck, open the deck's guide (Help) and click <b>Download the Stream Deck plugin</b>, or use the address below.</li>
+      <li>Double-click the file. Stream Deck asks to install it.</li>
+      <li>Drag keys from the <b>AVPlayback</b> group. Select any one and set the address: <code>127.0.0.1</code> for the same computer, otherwise the deck's Server IP. One address serves every key.</li>
+    </ol>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>http://127.0.0.1:3100/streamdeck-plugin</pre></div>
+    <p class="note">Keys: Take, Pause/Resume, Kill, Restart, Clip (take or cue clip N), Cue Next, Cue Previous, Last Seconds, Time Remaining, Show Lock. Countdown turns amber at 30 s and red at 10 s. A grey key saying <b>no link</b> can't reach the app; pressing it shows Stream Deck's yellow triangle.</p>
+    <div class="info"><span class="dot">i</span><div>Tested against a stand-in for the Stream Deck app and passed by Elgato's validator. <b>Not yet installed on a real Stream Deck.</b></div></div>
+  </div>
+</section>
+
+<section id="remote">
+  <h2>Remote / API</h2>
+  <div class="card">
+    <h3>JSON over the WebSocket</h3>
+    <p>Connect to <code>ws://&lt;deck-ip&gt;:3100/ws</code>. Send one of these per message. The whole command list is <code>Command</code> in <code>desktop-ui/src/types.ts</code>.</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>{&quot;type&quot;:&quot;take&quot;,&quot;payload&quot;:{&quot;id&quot;:null}}            # take the cued clip</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>{&quot;type&quot;:&quot;takeIndex&quot;,&quot;payload&quot;:{&quot;index&quot;:0}}        # take clip 1 (counts from 0)</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>{&quot;type&quot;:&quot;selectIndex&quot;,&quot;payload&quot;:{&quot;index&quot;:2}}      # cue clip 3</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>{&quot;type&quot;:&quot;playPause&quot;}</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>{&quot;type&quot;:&quot;kill&quot;}</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>{&quot;type&quot;:&quot;jumpToEnd&quot;,&quot;payload&quot;:{&quot;offsetMs&quot;:10000}} # last 10 seconds</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>{&quot;type&quot;:&quot;setShowLock&quot;,&quot;payload&quot;:{&quot;enabled&quot;:true}}</pre></div>
+    <p class="note">From a terminal, with the repo's driver (prints a one-line status after the command):</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>node tools/avp.mjs 3100 &#x27;{&quot;type&quot;:&quot;take&quot;,&quot;payload&quot;:{&quot;id&quot;:null}}&#x27; s</pre></div>
+  </div>
+  <div class="card">
+    <h3>PlaybackPro commands (what Companion sends)</h3>
+    <p>Raw text, no line ending, TCP 4647 or UDP 7000.</p>
+    <div class="tscroll"><table>
+      <tbody>
+        <tr><td><code>TA</code> take</td><td><code>KL</code> kill</td><td><code>OP</code> pause/play</td><td><code>PA</code> / <code>PL</code> pause / resume</td></tr>
+        <tr><td><code>PR</code> / <code>NX</code> cue prev / next</td><td><code>GO3</code> cue clip 3</td><td><code>GT3</code> take clip 3</td><td><code>CL</code> clear cue</td></tr>
+        <tr><td><code>10</code> <code>20</code> <code>30</code> last N s</td><td><code>OI</code> / <code>OO</code> go to in / out</td><td><code>ES</code> / <code>EE</code> mark in / out</td><td><code>LT</code> <code>SL</code> <code>EL</code> loop toggle / on / off</td></tr>
+      </tbody>
+    </table></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>printf &#x27;TA&#x27; | nc -w1 127.0.0.1 4647     # take, over TCP</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>printf &#x27;KL&#x27; | nc -u -w1 127.0.0.1 7000  # kill, over UDP</pre></div>
+  </div>
+</section>
+
+<section id="commands">
+  <h2>Commands you actually run</h2>
+  <div class="card">
+    <h3>Go to the work</h3>
+    <p>0.2.0 lives in a worktree on branch <code>show-ready</code>. <code>~/AVPlayback</code> itself holds the parked timeline work.</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>cd ~/.jensticle-worktrees/avplayback-ui-fixes</pre></div>
+  </div>
+  <div class="card">
+    <h3>Build a test copy and run it beside the installed app</h3>
+    <p>Own state folder, own ports, output in a small window. Never touches the real playlist.</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>tools/test-deck.sh build</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>tools/test-deck.sh start        # one deck on 3200</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>tools/test-deck.sh two          # main on 3200, backup on 3300</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>tools/test-deck.sh stop</pre></div>
+    <p class="note">Then open <code>http://127.0.0.1:3200/control</code>.</p>
+  </div>
+  <div class="card">
+    <h3>Measure the sync roll</h3>
+    <p>With two test decks running and linked: drives the main and prints the backup's offset in ms.</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>node tools/synctest.mjs 3200 3300</pre></div>
+  </div>
+  <div class="card">
+    <h3>Test the Stream Deck plugin with no Stream Deck</h3>
+    <p>Needs a test deck on 3200 with four clips, the fourth a long one.</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>node streamdeck/test/fakedeck.js 3200</pre></div>
+    <p class="note">Repack the plugin after changing it (the app embeds the package, so rebuild the app too):</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>streamdeck/build.sh</pre></div>
+  </div>
+  <div class="card">
+    <h3>Dev run with live reload</h3>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>npx -y pnpm@10.21.0 dev</pre></div>
+    <p class="note">Check nothing else has the port first:</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>lsof -iTCP:3100 -sTCP:LISTEN</pre></div>
+  </div>
+  <div class="card">
+    <h3>A Windows installer to try, without releasing</h3>
+    <p>Pushing a tag that starts with <code>test-</code> builds a <code>.msi</code> and attaches it to that run on GitHub's Actions page. No release, no update notice to anyone. <span class="badge sunset">not run yet</span></p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>git tag test-0.2.0-1</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>git push origin test-0.2.0-1</pre></div>
+  </div>
+  <div class="card">
+    <h3>Release</h3>
+    <p>Set the version in <code>src-tauri/tauri.conf.json</code> and <code>src-tauri/Cargo.toml</code>, commit, then tag. GitHub builds the Mac, Windows and Linux installers.</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>git push origin show-ready</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>git tag v0.2.0</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>git push origin v0.2.0</pre></div>
+    <div class="alert"><span class="dot">!</span><div><b>Pushing a v* tag publishes to the public release page, and every installed copy is told an update is available.</b> There is no undo beyond deleting the release. The <code>show-ready</code> branch is on GitHub; 0.2.0 has not been tagged.</div></div>
+  </div>
+</section>
+
+<section id="rules">
+  <h2>Settled rules</h2>
+  <div class="card">
+    <ul class="rules">
+      <li><b>The output shows picture and nothing else.</b> Every message goes to the strip on the control window.</li>
+      <li><b>If a deck has to move, it's the backup</b> (decided 12/17). The main is never nudged.</li>
+      <li><b>Controllers drive the main only.</b> The backup needs no buttons.</li>
+      <li><b>Convert never touches the original file.</b></li>
+      <li><b>The Formats list is measured on the machine</b>, never a hard-coded table: what a browser engine claims it can play is wrong in both directions.</li>
+      <li><b>Show Lock is enforced in one place</b> for every source: window, hotkeys, web, Stream Deck, Companion, sync.</li>
+      <li><b>A backup is never taken over without its operator's Accept.</b></li>
+      <li><b>Updates are announced, never installed unasked.</b></li>
+      <li><b>The Stream Deck plugin stays sideloaded.</b> No Elgato store (decided 12/17).</li>
+      <li><b>Span isn't built for one brand of dock.</b> Anything the OS shows as separate displays (decided 12/17).</li>
+      <li><b>Never stop a program by the name <code>target/debug/app</code>.</b> AVPlayback and RunTime both build to that name. Test copies get their own name (<code>avp-test</code>).</li>
+      <li><b>GitHub's <code>master</code> is still 0.1.0-era code.</b> Releases ride side branches. Fold the release line in before handing the repo to anyone.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="fixes">
+  <h2>Common fixes</h2>
+  <div class="card">
+    <div class="tscroll"><table>
+      <thead><tr><th>Symptom</th><th>Fix</th></tr></thead>
+      <tbody>
+        <tr><td class="label">⚠ won't play</td><td>Select the clip. Read the reason. Press the Convert button it offers.</td></tr>
+        <tr><td class="label">Convert buttons are greyed</td><td>ffmpeg isn't installed (Formats panel says so), Show Lock is on, the clip is on the output, or another conversion is running. The button's hint says which.</td></tr>
+        <tr><td class="label">Picture, no sound</td><td>Clip says NO SOUND HERE → Convert. Otherwise: the clip's own level, master volume, then the computer's sound output.</td></tr>
+        <tr><td class="label">Restart or jump takes a second</td><td>Keyframes far apart. <b>Re-encode for fast jumps</b>.</td></tr>
+        <tr><td class="label">Loop hitches at the wrap</td><td><b>Make a trimmed copy</b> of the looping clip.</td></tr>
+        <tr><td class="label">“missing” on a clip</td><td>The file moved or the drive isn't mounted. Put it back or add it again.</td></tr>
+        <tr><td class="label">Output on the wrong display</td><td>⚙ → Output Display → Identify → pick → Update.</td></tr>
+        <tr><td class="label">Span covers only one display (Mac)</td><td>“Displays have separate Spaces” is on. Switch it off, log out and in.</td></tr>
+        <tr><td class="label">Span covered my controls</td><td>Esc on the output. Or untick the span from a web remote.</td></tr>
+        <tr><td class="label">A control does nothing</td><td>Show Lock (🔒 at the bottom).</td></tr>
+        <tr><td class="label">Red strip: port in use</td><td>Another AVPlayback (or RunTime on a clashing port) is running. Close it or change the port in ⚙.</td></tr>
+        <tr><td class="label">Backup says Not linked</td><td>Its operator must click Accept. Not listed at all → “Type an address…” with its Server IP; different subnets can't see each other's beacons.</td></tr>
+        <tr><td class="label">Backup a little off</td><td>Give it ten seconds: it eases in. Still off → both on the same version? Same file (the mirror shows “mirrored”)?</td></tr>
+        <tr><td class="label">Stream Deck keys grey, “no link”</td><td>AVPlayback isn't running, or the address in any AVPlayback key's settings is wrong.</td></tr>
+        <tr><td class="label">Web remote can't connect</td><td>Same network? Right IP (footer)? On Windows, allow AVPlayback through the firewall for private networks.</td></tr>
+        <tr><td class="label">Web output is silent / frozen</td><td>Click it once (“Click to start playback”). Browsers block sound until a click.</td></tr>
+        <tr><td class="label">Mac says the app is damaged</td><td>Unsigned build. Run the line below once.</td></tr>
+        <tr><td class="label">Windows SmartScreen warning</td><td>More info → Run anyway.</td></tr>
+        <tr><td class="label">Something odd during the show</td><td>⚙ → This Machine → Show Log. Every command with its source and time.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>xattr -cr /Applications/AVPlayback.app</pre></div>
+  </div>
+</section>
+
+<section id="setup">
+  <h2>Setup</h2>
+  <div class="split">
+    <div class="card">
+      <h3>A new playback Mac</h3>
+      <ol class="steps">
+        <li>Install the <code>.dmg</code> from the releases page; clear quarantine if macOS complains.</li>
+        <li>Install ffmpeg (for Convert):</li>
+      </ol>
+      <div class="copyblock"><button class="copybtn">Copy</button><pre>brew install ffmpeg</pre></div>
+      <ol class="steps" start="3">
+        <li>Open AVPlayback → <b>Formats</b>: confirm “ffmpeg found”.</li>
+        <li>For spanning: Spaces setting off, log out and in.</li>
+        <li>Run <b>Quick Start</b> once.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>A new playback PC</h3>
+      <ol class="steps">
+        <li>Install the <code>.msi</code>; SmartScreen → More info → Run anyway.</li>
+        <li>Install ffmpeg:</li>
+      </ol>
+      <div class="copyblock"><button class="copybtn">Copy</button><pre>winget install ffmpeg</pre></div>
+      <ol class="steps" start="3">
+        <li>First run: allow it through the firewall on <b>private networks</b>.</li>
+        <li><b>Formats</b>: read what this PC really plays. Expect no ProRes.</li>
+        <li>Power settings: nothing needed, the app keeps the PC awake.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="card">
+    <h3>A dev machine</h3>
+    <ol class="steps">
+      <li>Rust (rustup), Node 22+, Xcode command-line tools on a Mac.</li>
+      <li>Install the JavaScript parts, in the repo root and in <code>desktop-ui</code>:</li>
+    </ol>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>npx -y pnpm@10.21.0 install</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>npx -y pnpm@10.21.0 --dir desktop-ui install</pre></div>
+    <ol class="steps" start="3">
+      <li><code>tools/test-deck.sh build</code>, then <code>tools/test-deck.sh start</code>.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="files">
+  <h2>Key files</h2>
+  <div class="card">
+    <div class="tscroll"><table>
+      <thead><tr><th>Path</th><th>What it is</th></tr></thead>
+      <tbody>
+        <tr><td class="label"><code>~/Library/Application Support/com.avplayback.app/state.json</code></td><td>The real playlist and settings (Mac). PC: <code>%APPDATA%\com.avplayback.app\</code>. Back it up before experiments.</td></tr>
+        <tr><td class="label"><code>~/Library/Logs/com.avplayback.app/avplayback-YYYY-MM-DD.log</code></td><td>The show log, one file a day.</td></tr>
+        <tr><td class="label"><code>…/com.avplayback.app/sync-media/</code></td><td>Media a main deck pushed to this deck as its backup. Pruned automatically.</td></tr>
+        <tr><td class="label"><code>name.avplayback.mp4</code></td><td>A converted copy, beside its original (or in the app's <code>converted/</code> folder when that folder can't be written).</td></tr>
+        <tr><td class="label"><code>src-tauri/src/state.rs</code></td><td>All state and the one command dispatcher. Show Lock's list is <code>locked_in_show</code>.</td></tr>
+        <tr><td class="label"><code>src-tauri/src/media.rs</code></td><td>ffprobe verdicts and Convert.</td></tr>
+        <tr><td class="label"><code>src-tauri/src/sync.rs</code></td><td>Backup discovery, consent, media mirror, the clock the backup chases.</td></tr>
+        <tr><td class="label"><code>src-tauri/src/display.rs</code></td><td>Output window, display memory, hot-plug, Identify, span.</td></tr>
+        <tr><td class="label"><code>src-tauri/format-samples/</code></td><td>The 32 tiny files the Formats test plays. Remade by <code>tools/make-format-samples.sh</code>.</td></tr>
+        <tr><td class="label"><code>desktop-ui/src/views/</code></td><td>ControlView (the operator's window) and OutputView (program).</td></tr>
+        <tr><td class="label"><code>streamdeck/</code></td><td>The plugin: one file of code (<code>bin/plugin.js</code>), <code>build.sh</code>, the packaged file, the test stand-in.</td></tr>
+        <tr><td class="label"><code>docs/AVPlayback_UserGuide.html</code></td><td>The in-app guide (Help).</td></tr>
+        <tr><td class="label"><code>REVIEW_2026-12-17.md</code> · <code>HANDOFF.md</code></td><td>The review that started 0.2.0, and where the work stands.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section id="secrets">
+  <h2>Where secrets live</h2>
+  <div class="card">
+    <div class="tscroll"><table>
+      <thead><tr><th>Secret</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td class="label">Update signing key</td><td><code>~/.tauri/avplayback.key</code> on the build Mac, and the GitHub repo secret <code>TAURI_PRIVATE_KEY</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="alert"><span class="dot">!</span><div><b>Lose that key and installed copies can never update themselves again:</b> everyone reinstalls by hand once. Keep a backup somewhere safe.</div></div>
+    <p class="note">The app itself has no accounts, passwords or keys. Anyone on the network can open the control page: keep show machines on the show network.</p>
+  </div>
+</section>
+
+<section id="state">
+  <h2>Dates &amp; state (as of 2026-12-17)</h2>
+  <div class="card">
+    <ul class="timeline">
+      <li><span class="when done">2026-08-04</span><div>Built. Public repo, releases from GitHub.</div></li>
+      <li><span class="when done">2026-08-24</span><div>0.1.3 – 0.1.5: Windows fixes, self-update, first sync chase.</div></li>
+      <li><span class="when done">2026-10-28</span><div>0.1.6: amber end mode, LOOP pill, hotkeys that survive a click. <b>This is what's installed and published.</b></div></li>
+      <li><span class="when done">2026-12-17</span><div>0.2.0 built on <code>show-ready</code> from the show-readiness review: picture-only output, alerts strip, Show Lock, faster takes, sync roll rebuilt (backup adjusts), formats verdicts + Convert + measured Formats list, span, Hints + Quick Start, Stream Deck plugin. Tested on this Mac only.</div></li>
+      <li><span class="when wait">next</span><div>PC test pass (checklist in HANDOFF.md) · two real machines for the sync roll · span on real outputs · the plugin on a real Stream Deck · decide where release builds get ffmpeg from · then tag and release.</div></li>
+    </ul>
+  </div>
+</section>
+
+</main>
+<footer>AVPlayback cheat sheet · house standard: ~/CLAUDE.md “Cheat sheet standard” · mutations this revision: keycaps, Stream Deck key swatches</footer>
+<script>
+document.querySelectorAll('.copybtn').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var pre = btn.parentElement.querySelector('pre');
+    var text = pre.textContent.split('\n').map(function (l) { return l.replace(/\s+#\s.*$/, ''); }).join('\n');
+    function done() {
+      btn.textContent = 'Copied ✓';
+      btn.classList.add('copied');
+      setTimeout(function () { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1600);
+    }
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  });
+});
+</script>
+</body>
+</html>

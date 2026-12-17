@@ -3,3 +3,6 @@ node_modules/
 .claude/settings.local.json
 desktop-ui/dist/
 src-tauri/target/
+
+# The private half of the hand-off (the repo is public)
+HANDOFF.private.md
