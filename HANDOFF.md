@@ -120,7 +120,10 @@ ffmpeg binaries until their source is chosen.
   with the UI embedded. The 0.2.0 `.app` was started once on its own port and
   state: pages served, a take rolled 189 ms after the command, pause and kill
   worked, ffmpeg was found. Nothing more.
-- **`test-build.yml`**: written, never run.
+- **The Windows installer itself.** `test-build.yml` ran on 2026-12-17 (tag
+  `test-0.2.0-1`) and the Windows build compiled with no warnings, which is
+  the first time the Windows-only code has been through a compiler. Nobody
+  has installed or opened the `.msi`.
 - A long show: hours of play, hundreds of takes.
 
 ### Limits and decisions the owner can overrule
@@ -156,10 +159,15 @@ ffmpeg binaries until their source is chosen.
 
 ### PC checklist (for the session on the PC)
 
-Get the build first. Either push a tag named `test-…` (for example
-`git tag test-0.2.0-1 && git push origin test-0.2.0-1`): `test-build.yml`
-then builds a Windows `.msi` and attaches it to that Actions run, with no
-release and no update notice. Or clone the branch on the PC and build
+Get the build first. A Windows installer of this branch is already built:
+`AVPlayback_0.2.0_x64_en-US.msi`, inside the artifact
+`AVPlayback-windows-test` on
+https://github.com/marzipandancer/AVPlayback/actions/runs/50163681866
+(download needs a GitHub sign-in; kept until 2027-03-17). It is commit
+`0be0b98`. For a newer one, push another tag named `test-…` (for example
+`git tag test-0.2.0-2 && git push origin test-0.2.0-2`): `test-build.yml`
+builds a `.msi` and attaches it to that run, with no release and no update
+notice. Or clone the branch on the PC and build
 (`pnpm install` in the root and in `desktop-ui`, then
 `pnpm tauri build --bundles msi`). Then `winget install ffmpeg`.
 

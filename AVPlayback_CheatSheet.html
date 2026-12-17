@@ -405,9 +405,11 @@
   </div>
   <div class="card">
     <h3>A Windows installer to try, without releasing</h3>
-    <p>Pushing a tag that starts with <code>test-</code> builds a <code>.msi</code> and attaches it to that run on GitHub's Actions page. No release, no update notice to anyone. <span class="badge sunset">not run yet</span></p>
-    <div class="copyblock"><button class="copybtn">Copy</button><pre>git tag test-0.2.0-1</pre></div>
-    <div class="copyblock"><button class="copybtn">Copy</button><pre>git push origin test-0.2.0-1</pre></div>
+    <p>Pushing a tag that starts with <code>test-</code> builds a <code>.msi</code> and attaches it to that run on GitHub's Actions page. No release, no update notice to anyone. <span class="badge live">ran 12/17</span></p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>git tag test-0.2.0-2</pre></div>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>git push origin test-0.2.0-2</pre></div>
+    <p class="note">The first one (<code>test-0.2.0-1</code>) is already built: artifact <code>AVPlayback-windows-test</code> on the run below, kept until 2027-03-17. Sign in to GitHub to download it.</p>
+    <div class="copyblock"><button class="copybtn">Copy</button><pre>https://github.com/marzipandancer/AVPlayback/actions/runs/50163681866</pre></div>
   </div>
   <div class="card">
     <h3>Release</h3>
@@ -489,7 +491,7 @@
     <div class="card">
       <h3>A new playback PC</h3>
       <ol class="steps">
-        <li>Install the <code>.msi</code>; SmartScreen → More info → Run anyway.</li>
+        <li>Install the <code>.msi</code> (0.2.0 isn't released: use the test build under Commands); SmartScreen → More info → Run anyway.</li>
         <li>Install ffmpeg:</li>
       </ol>
       <div class="copyblock"><button class="copybtn">Copy</button><pre>winget install ffmpeg</pre></div>
