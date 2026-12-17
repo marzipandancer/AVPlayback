@@ -51,6 +51,9 @@ pub fn line(tag: &str, text: &str) {
     }
     let text: String = text.chars().take(600).collect();
     if let Some(f) = log.file.as_mut() {
-        let _ = writeln!(f, "{} [{tag}] {text}", now.format("%H:%M:%S%.3f"));
+        // One write per line, so two copies of the app sharing a log folder
+        // cannot interleave inside a line.
+        let line = format!("{} [{tag}] {text}\n", now.format("%H:%M:%S%.3f"));
+        let _ = f.write_all(line.as_bytes());
     }
 }

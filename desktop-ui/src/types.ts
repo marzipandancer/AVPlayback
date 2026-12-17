@@ -246,6 +246,8 @@ export type Command =
         native: boolean;
         /** Date.now() when the position was sampled. */
         atEpochMs?: number;
+        /** The last commanded jump this output had applied. */
+        seekSeq?: number;
         /** Set when the media engine refused the file. */
         error?: string;
       };

@@ -41,6 +41,12 @@ fn instance_id() -> u64 {
 }
 
 pub fn deck_name() -> String {
+    // Test aid: two decks on one machine need different names.
+    if let Ok(n) = std::env::var("PLAYBACK_NAME") {
+        if !n.trim().is_empty() {
+            return n.trim().to_string();
+        }
+    }
     let n = gethostname::gethostname().to_string_lossy().into_owned();
     let n = n.trim_end_matches(".local").to_string();
     if n.is_empty() { "AVPlayback".into() } else { n }
@@ -88,6 +94,7 @@ async fn clock_sender(app: AppHandle) {
                 };
                 payload["positionMs"] = serde_json::json!(st.transport.position_ms);
                 payload["playing"] = serde_json::json!(st.transport.playing);
+                payload["rolling"] = serde_json::json!(st.transport.rolling);
                 payload["latencyMs"] = serde_json::json!(latency);
                 Some(serde_json::json!({ "type": "syncClock", "payload": payload }).to_string())
             }

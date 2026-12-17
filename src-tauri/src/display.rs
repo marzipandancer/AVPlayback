@@ -105,6 +105,15 @@ pub fn launch(app: &AppHandle) {
 /// (ignored on macOS), so this runs once the window exists; position comes
 /// before fullscreen so it fills the intended display.
 fn place(app: &AppHandle, w: &tauri::Window, target: &Target, fullscreen: bool) {
+    // Test aid: PLAYBACK_OUTPUT_RECT="x,y,width,height" (in points) pins the
+    // output window as a plain window, so two test decks on one machine can
+    // sit side by side in one screenshot.
+    if let Some([x, y, wd, ht]) = test_rect() {
+        let _ = w.set_fullscreen(false);
+        let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(wd, ht)));
+        let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition::new(x, y)));
+        return;
+    }
     match target {
         Target::One(m) => {
             let _ = w.set_position(centered_on(m, 1280.0, 720.0));
@@ -126,6 +135,12 @@ fn place(app: &AppHandle, w: &tauri::Window, target: &Target, fullscreen: bool) 
         // control window.
         Target::None => {}
     }
+}
+
+fn test_rect() -> Option<[f64; 4]> {
+    let raw = std::env::var("PLAYBACK_OUTPUT_RECT").ok()?;
+    let v: Vec<f64> = raw.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+    (v.len() == 4 && v[2] >= 100.0 && v[3] >= 100.0).then(|| [v[0], v[1], v[2], v[3]])
 }
 
 /// Center a window of the given logical size on a monitor.

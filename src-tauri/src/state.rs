@@ -162,6 +162,15 @@ pub struct TransportState {
     pub ignore_out: bool,
     #[serde(skip)]
     pub last: Option<Instant>,
+    /// The output has shown the media clock moving since it was last
+    /// started. Until then the position is held where it was started: a clip
+    /// takes a moment to roll after a TAKE, and a clock that runs ahead of
+    /// the picture is what a backup deck would chase.
+    #[serde(skip)]
+    pub rolling: bool,
+    /// Where the clock is held until the output shows it moving.
+    #[serde(skip)]
+    pub hold_ms: f64,
 }
 
 impl Default for TransportState {
@@ -180,6 +189,8 @@ impl Default for TransportState {
             start_ms: 0.0,
             ignore_out: false,
             last: None,
+            rolling: false,
+            hold_ms: 0.0,
         }
     }
 }
@@ -190,7 +201,7 @@ impl TransportState {
     /// overwrites the extrapolation with the real media position.
     pub(crate) fn rebase(&mut self) {
         let now = Instant::now();
-        if self.playing {
+        if self.playing && self.rolling {
             if let Some(last) = self.last {
                 self.position_ms += now.saturating_duration_since(last).as_secs_f64() * 1000.0;
                 if self.duration_ms > 0.0 && self.position_ms > self.duration_ms {
@@ -214,6 +225,14 @@ impl TransportState {
         self.load_seq += 1;
         self.error = None;
         self.ignore_out = false;
+        self.hold();
+    }
+
+    /// (Re)start the clock from the current position: it stays there until
+    /// the output reports it moving.
+    pub(crate) fn hold(&mut self) {
+        self.rolling = false;
+        self.hold_ms = self.position_ms;
         self.last = Some(Instant::now());
     }
 
@@ -228,7 +247,7 @@ impl TransportState {
         self.position_ms = self.seek_ms;
         self.seek_seq += 1;
         self.ignore_out = false;
-        self.last = Some(Instant::now());
+        self.hold();
     }
 }
 
@@ -1099,6 +1118,10 @@ pub enum Command {
         /// report spent in transit doesn't skew the playhead.
         #[serde(default)]
         at_epoch_ms: Option<f64>,
+        /// The last commanded jump the output had applied when it took this
+        /// reading.
+        #[serde(default)]
+        seek_seq: Option<u64>,
         /// Set when the media engine refused the file (bad codec, corrupt
         /// stream, container mismatch) — stops the transport and surfaces
         /// on the control window.
@@ -1126,6 +1149,10 @@ pub enum Command {
         /// Stamped by this deck when the message arrived.
         #[serde(default)]
         recv_epoch_ms: f64,
+        /// The main's output has shown its clock moving. Before that the
+        /// position is where the clip was started, not a running clock.
+        #[serde(default = "default_true")]
+        rolling: bool,
     },
     /// Backup side: the output's measured offset from the main.
     SyncReport { offset_ms: Option<f64> },
@@ -1731,7 +1758,7 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
             Command::PlayPause => {
                 if st.transport.current.is_some() {
                     st.transport.playing = !st.transport.playing;
-                    st.transport.last = Some(Instant::now());
+                    st.transport.hold();
                     fwd = Some(serde_json::json!({
                         "type": "setPlaying", "payload": { "playing": st.transport.playing }
                     }));
@@ -1740,8 +1767,10 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
             }
             Command::SetPlaying { playing } => {
                 if st.transport.current.is_some() {
-                    st.transport.playing = playing;
-                    st.transport.last = Some(Instant::now());
+                    if st.transport.playing != playing {
+                        st.transport.playing = playing;
+                        st.transport.hold();
+                    }
                     fwd = Some(serde_json::json!({
                         "type": "setPlaying", "payload": { "playing": playing }
                     }));
@@ -1862,7 +1891,15 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                 }
                 mirror = false;
             }
-            Command::SyncClock { fp, index, position_ms, playing, latency_ms, recv_epoch_ms } => {
+            Command::SyncClock {
+                fp,
+                index,
+                position_ms,
+                playing,
+                latency_ms,
+                recv_epoch_ms,
+                rolling,
+            } => {
                 persist = false;
                 quiet = true;
                 if from_sync && position_ms.is_finite() {
@@ -1878,7 +1915,10 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                     } else if same_clip && same_play {
                         *mismatch = 0;
                         if main_clip.is_some() {
-                            if playing {
+                            if playing && !rolling {
+                                // The main's clip has not started moving yet:
+                                // nothing to chase.
+                            } else if playing {
                                 // The output chases this by nudging its speed.
                                 let recv = if recv_epoch_ms > 0.0 { recv_epoch_ms } else { epoch_ms() };
                                 chase = Some(serde_json::json!({
@@ -1887,13 +1927,24 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                                     "atEpochMs": recv,
                                 }));
                             } else {
-                                // Paused: a seek is exact, so just match the frame.
+                                // Paused: match the main's frame, unless this
+                                // deck is already within a few frames of it. A
+                                // clip that was moved while paused is slow to
+                                // start again (about 130 ms on macOS), so a
+                                // needless move here is a late resume.
                                 let own = st.transport.position_ms;
                                 let dur = st.transport.duration_ms;
                                 let at_end = |p: f64| dur > 0.0 && p >= dur - 150.0;
-                                if (own - position_ms).abs() > 20.0
+                                if (own - position_ms).abs() > 60.0
                                     && !(at_end(own) && at_end(position_ms))
                                 {
+                                    crate::log::line(
+                                        "sync",
+                                        &format!(
+                                            "paused {:.0} ms from the main deck's frame: moved to it",
+                                            own - position_ms
+                                        ),
+                                    );
                                     st.transport.seek(position_ms);
                                     quiet = false;
                                 }
@@ -1913,7 +1964,7 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                                 }
                                 Some(_) => {
                                     st.transport.playing = playing;
-                                    st.transport.last = Some(Instant::now());
+                                    st.transport.hold();
                                     if !playing {
                                         st.transport.seek(position_ms);
                                     }
@@ -1987,6 +2038,7 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                 ended,
                 native,
                 at_epoch_ms,
+                seek_seq,
                 error,
             } => {
                 // With the native output window open it is the sole timing
@@ -2015,8 +2067,18 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                         let age_ms = at_epoch_ms
                             .map(|t| (epoch_ms() - t).clamp(0.0, 250.0))
                             .unwrap_or(0.0);
-                        if position_ms.is_finite() {
-                            st.transport.position_ms = position_ms.max(0.0);
+                        // A reading taken before the latest jump was applied
+                        // says where the clip was, not where it is.
+                        let stale = seek_seq.map(|s| s != st.transport.seek_seq).unwrap_or(false);
+                        if position_ms.is_finite() && !stale {
+                            let p = position_ms.max(0.0);
+                            st.transport.position_ms = p;
+                            if st.transport.playing
+                                && !st.transport.rolling
+                                && p > st.transport.hold_ms + 3.0
+                            {
+                                st.transport.rolling = true;
+                            }
                         }
                         if duration_ms.is_finite() && duration_ms > 0.0 {
                             st.transport.duration_ms = duration_ms;

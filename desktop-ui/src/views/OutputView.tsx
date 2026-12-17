@@ -33,8 +33,13 @@ const OUT_EDGE_MS = 12;
 const STANDBY_SETTLE_MS = 900;
 /** A backup this far off gives up nudging and jumps. */
 const CHASE_JUMP_MS = 400;
-/** Inside this the backup runs at exactly normal speed. */
-const CHASE_DEAD_MS = 5;
+/** The speed a chasing backup idles at: a hair off normal, never exactly
+ *  normal. Measured on macOS (2026-12-17): the first move away from exactly
+ *  1.0x stalls the clip for about 260 ms, and the return to exactly 1.0x for
+ *  about 400 ms, while changes between two other speeds are seamless. */
+const CHASE_IDLE = 0.001;
+/** A gap this wide is closed by a correction; inside it the backup idles. */
+const CHASE_START_MS = 8;
 
 type VideoWithFrames = HTMLVideoElement & {
   requestVideoFrameCallback?: (
@@ -98,6 +103,7 @@ export function OutputView({ store }: { store: Store }) {
     inMs: 0,
     outMs: null as number | null,
     ignoreOut: false,
+    chasing: false,
   });
   live.current = {
     state,
@@ -107,6 +113,9 @@ export function OutputView({ store }: { store: Store }) {
     inMs: clip?.inMs ?? 0,
     outMs: clip?.outMs ?? null,
     ignoreOut: (t?.ignoreOut ?? false) && !wrappedSinceMark.current,
+    // This deck follows a main deck: its clips run a hair off normal speed
+    // from the start, so closing a gap never has to leave exactly 1.0x.
+    chasing: isTauri && (state?.sync.main?.accepted ?? false),
   };
 
   const show = (i: number | null) => {
@@ -120,6 +129,24 @@ export function OutputView({ store }: { store: Store }) {
   // change; the timestamp lets it discount the time the report spent in
   // transit.
   const lastReport = useRef(0);
+  /** The last commanded jump applied here (kept below, read by reports). */
+  const appliedSeekRef = useRef(0);
+  /** Set when the clock is (re)started: the position it starts from. The
+   *  first reading past it is reported at once, because until then the
+   *  state core holds its clock still. */
+  const awaitMove = useRef<number | null>(null);
+  /** Media time of the frame most recently put on screen; null when not
+   *  known since the last load or jump. */
+  const lastFrameMs = useRef<number | null>(null);
+  /** Where the program element is. While it rolls, the element's clock.
+   *  While it is stopped, the frame on screen: measured on macOS
+   *  (2026-12-17), a clip paused at normal speed reads a position 97-216 ms
+   *  behind the frame it is showing, and keeps reading it. */
+  const positionOf = (v: HTMLVideoElement) => {
+    const t = v.currentTime * 1000;
+    const f = lastFrameMs.current;
+    return v.paused && !v.seeking && f !== null && Math.abs(f - t) < 400 ? f : t;
+  };
   const report = (ended: boolean, error?: string) => {
     const v = vids.current[prog.current];
     if (!v || !slots.current[prog.current].url) return;
@@ -128,11 +155,12 @@ export function OutputView({ store }: { store: Store }) {
       type: "mediaStatus",
       payload: {
         loadSeq: live.current.loadSeq,
-        positionMs: v.currentTime * 1000,
+        positionMs: positionOf(v),
         durationMs: Number.isFinite(v.duration) ? v.duration * 1000 : 0,
         ended,
         native: isTauri,
         atEpochMs: Date.now(),
+        seekSeq: appliedSeekRef.current,
         ...(error ? { error } : {}),
       },
     });
@@ -189,6 +217,7 @@ export function OutputView({ store }: { store: Store }) {
   const wrapToIn = (v: HTMLVideoElement) => {
     wrappedSinceMark.current = true;
     lastPos.current = null;
+    lastFrameMs.current = null;
     v.currentTime = live.current.inMs / 1000;
     if (v.paused) v.play().catch(() => {});
     report(false);
@@ -232,6 +261,7 @@ export function OutputView({ store }: { store: Store }) {
         if (!alive) return;
         if (i === prog.current) {
           const pos = meta.mediaTime * 1000;
+          lastFrameMs.current = pos;
           checkRef.current(pos);
           logRollRef.current(pos);
         }
@@ -292,6 +322,32 @@ export function OutputView({ store }: { store: Store }) {
 
   const chase = useRef<ChaseTarget | null>(null);
   const chaseErr = useRef<number | null>(null);
+  /** Which side of normal the backup idles on: 1 + or - CHASE_IDLE. */
+  const idleRate = useRef(1 + CHASE_IDLE);
+  /** A correction in progress: one steady speed held for a set time. Every
+   *  change of speed costs the engine a few milliseconds, so a gap is closed
+   *  with two changes (in, out), not with a stream of small adjustments. */
+  const corr = useRef<{ timer: number; el: HTMLVideoElement } | null>(null);
+  const settleUntil = useRef(0);
+  const endCorrection = () => {
+    const k = corr.current;
+    if (!k) return;
+    corr.current = null;
+    window.clearTimeout(k.timer);
+    if (Math.abs(k.el.playbackRate - 1) > CHASE_IDLE * 1.5) k.el.playbackRate = idleRate.current;
+    // Let the readings settle before judging what is left.
+    settleUntil.current = performance.now() + 500;
+    chaseErr.current = null;
+  };
+  const endCorrectionRef = useRef(endCorrection);
+  endCorrectionRef.current = endCorrection;
+  /** A reading of the main's playhead describes the clip as it was rolling
+   *  then. After any jump, load, pause or resume it describes nothing. */
+  const dropChase = () => {
+    chase.current = null;
+    chaseErr.current = null;
+    endCorrection();
+  };
   const seekLead = useRef(120);
   const seekStarted = useRef<number | null>(null);
   const lastJump = useRef(0);
@@ -305,7 +361,12 @@ export function OutputView({ store }: { store: Store }) {
   const logRoll = (posMs: number) => {
     const m = mark.current;
     const v = vids.current[prog.current];
-    if (!m || m.logged || !isTauri || !v || v.paused || v.seeking) return;
+    if (!v || v.paused || v.seeking) return;
+    if (awaitMove.current !== null && posMs > awaitMove.current + 3) {
+      awaitMove.current = null;
+      report(false);
+    }
+    if (!m || m.logged || !isTauri) return;
     const from = live.current.state?.transport.startMs ?? 0;
     // Not yet moving, or a reading from before the jump back landed.
     if (posMs < from + 5 || posMs > from + 1500) return;
@@ -323,7 +384,7 @@ export function OutputView({ store }: { store: Store }) {
   // --- Loads: which clip is the program, which stands by --------------------
 
   const appliedLoad = useRef(0);
-  const appliedSeek = useRef(0);
+  const appliedSeek = appliedSeekRef;
   const lastLoadAt = useRef(-1e9);
   const standbyTimer = useRef<number | null>(null);
   const [standbyTick, setStandbyTick] = useState(0);
@@ -343,7 +404,9 @@ export function OutputView({ store }: { store: Store }) {
       appliedSeek.current = t.seekSeq;
       lastPos.current = null;
       heldAtOut.current = false;
-      chaseErr.current = null;
+      dropChase();
+      lastFrameMs.current = null;
+      awaitMove.current = t.startMs;
 
       if (!curUrl) {
         // Black.
@@ -358,6 +421,7 @@ export function OutputView({ store }: { store: Store }) {
         if (pv && ps.url === curUrl && !ps.failed && pv.readyState >= 1) {
           // The clip on program was taken again: jump back in place.
           mark.current.how = "the clip on program, taken again";
+          if (!live.current.chasing && pv.playbackRate !== 1) pv.playbackRate = 1;
           ps.startMs = t.startMs;
           pv.currentTime = t.startMs / 1000;
           if (ps.ready) show(p);
@@ -374,10 +438,7 @@ export function OutputView({ store }: { store: Store }) {
           // The outgoing clip stops now (its sound cuts at the TAKE); its
           // last frame stays up for the moment a clip that was not
           // pre-loaded needs to produce a picture.
-          if (pv) {
-            pv.pause();
-            pv.playbackRate = 1;
-          }
+          if (pv) pv.pause();
           prog.current = o;
           if (slots.current[o].ready) show(o);
         }
@@ -420,7 +481,9 @@ export function OutputView({ store }: { store: Store }) {
       appliedSeek.current = seekSeq;
       lastPos.current = null;
       heldAtOut.current = false;
-      chaseErr.current = null;
+      dropChase();
+      lastFrameMs.current = null;
+      awaitMove.current = t.seekMs;
       v.currentTime = t.seekMs / 1000;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -477,12 +540,21 @@ export function OutputView({ store }: { store: Store }) {
   useEffect(() => {
     const v = vids.current[prog.current];
     if (!v || !curUrl) return;
+    dropChase();
     if (playing) {
       heldAtOut.current = false;
+      if (v.paused) {
+        // A resume: the clock restarts from where the element is.
+        if (awaitMove.current === null) awaitMove.current = positionOf(v);
+        // Speed is only ever set to or from exactly normal while stopped.
+        const idle = live.current.chasing ? idleRate.current : 1;
+        if (live.current.chasing ? v.playbackRate === 1 : v.playbackRate !== 1) {
+          v.playbackRate = idle;
+        }
+      }
       tryPlay(v);
     } else {
       v.pause();
-      if (v.playbackRate !== 1) v.playbackRate = 1;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, loadSeq, seekSeq, curUrl]);
@@ -530,15 +602,18 @@ export function OutputView({ store }: { store: Store }) {
       send({ type: "syncReport", payload: { offsetMs: rounded } });
     };
 
+    const note = (text: string) => send({ type: "clientLog", payload: { text } });
+
     const id = setInterval(() => {
       const c = chase.current;
       const v = vids.current[prog.current];
       const L = live.current;
       const now = Date.now();
       // No main, a main that went quiet, or a reading for another load:
-      // run free at normal speed.
+      // run free. A clip that was being hurried or slowed settles to its
+      // idle speed; it is not put back to exactly normal while it rolls.
       if (!c || !v || c.loadSeq !== L.loadSeq || !L.playing || now - c.atEpochMs > 1500) {
-        if (v && v.playbackRate !== 1) v.playbackRate = 1;
+        endCorrectionRef.current();
         chaseErr.current = null;
         if (c && now - c.atEpochMs > 1500) chase.current = null;
         sendOffset(null);
@@ -562,6 +637,7 @@ export function OutputView({ store }: { store: Store }) {
       if (Math.abs(err) > CHASE_JUMP_MS) {
         if (now - lastJump.current < 1500) return;
         lastJump.current = now;
+        endCorrectionRef.current();
         let target = expected + seekLead.current;
         if (loopLen > 1000) {
           target = L.inMs + ((((target - L.inMs) % loopLen) + loopLen) % loopLen);
@@ -571,21 +647,46 @@ export function OutputView({ store }: { store: Store }) {
         seekStarted.current = performance.now();
         chaseErr.current = null;
         lastPos.current = null;
-        v.playbackRate = 1;
+        lastFrameMs.current = null;
         v.currentTime = Math.max(0, target) / 1000;
+        note(`sync: ${Math.abs(Math.round(err))} ms ${err > 0 ? "ahead of" : "behind"} the main deck, jumped to it`);
         return;
       }
 
-      const rate =
-        Math.abs(avg) < CHASE_DEAD_MS ? 1 : 1 - Math.max(-0.1, Math.min(0.1, avg / 800));
-      const stepped = Math.round(rate * 200) / 200;
-      if (v.playbackRate !== stepped) v.playbackRate = stepped;
       sendOffset(avg);
+      if (corr.current || performance.now() < settleUntil.current) return;
+
+      const gap = Math.abs(avg);
+      if (gap >= CHASE_START_MS) {
+        // 2%, 5% or 10% off normal speed, for exactly as long as that takes
+        // to close the gap.
+        const step = gap <= 30 ? 0.02 : gap <= 90 ? 0.05 : 0.1;
+        idleRate.current = avg > 0 ? 1 - CHASE_IDLE : 1 + CHASE_IDLE;
+        v.playbackRate = avg > 0 ? 1 - step : 1 + step;
+        corr.current = {
+          el: v,
+          timer: window.setTimeout(() => endCorrectionRef.current(), gap / step),
+        };
+        if (gap >= 30) {
+          note(
+            `sync: ${Math.round(gap)} ms ${avg > 0 ? "ahead of" : "behind"} the main deck, running ${
+              step * 100
+            }% ${avg > 0 ? "slow" : "fast"} for ${(gap / step / 1000).toFixed(1)} s`
+          );
+        }
+        return;
+      }
+      // Close enough: idle a tenth of a percent off normal speed, on
+      // whichever side keeps the gap inside 3 ms.
+      if (avg > 3) idleRate.current = 1 - CHASE_IDLE;
+      else if (avg < -3) idleRate.current = 1 + CHASE_IDLE;
+      if (Math.abs(v.playbackRate - idleRate.current) > 1e-6) v.playbackRate = idleRate.current;
     }, 100);
 
     return () => {
       disposed = true;
       unlisten?.();
+      endCorrectionRef.current();
       clearInterval(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -600,6 +701,13 @@ export function OutputView({ store }: { store: Store }) {
       <video
         ref={(el) => {
           vids.current[i] = el;
+          // A backup's small speed changes are a plain resample (a pitch
+          // change of a few cents at most), not a time-stretch.
+          if (el) {
+            const p = el as unknown as { preservesPitch?: boolean; webkitPreservesPitch?: boolean };
+            p.preservesPitch = true;
+            p.webkitPreservesPitch = true;
+          }
         }}
         className="output-video"
         style={geometry}
@@ -636,7 +744,13 @@ export function OutputView({ store }: { store: Store }) {
           if (i === prog.current) report(false);
         }}
         onPause={(e) => {
-          if (i === prog.current && !e.currentTarget.ended) report(false);
+          if (i !== prog.current || e.currentTarget.ended) return;
+          report(false);
+          // The last frames reach the screen a moment after the pause.
+          const v = e.currentTarget;
+          window.setTimeout(() => {
+            if (vids.current[prog.current] === v && v.paused && !v.ended) report(false);
+          }, 250);
         }}
         onEnded={(e) => {
           if (i !== prog.current) return;
