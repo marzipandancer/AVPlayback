@@ -55,8 +55,10 @@ export const isUnplayable = (clip: Clip) =>
 export function clipDurationLabel(clip: Clip): string {
   if (clip.missing) return "missing";
   if (clip.durationMs === null) return "…";
-  if (clip.durationMs <= 0) return "⚠ n/a";
-  return (isTrimmed(clip) ? "✂ " : "") + formatTime(clipRuntimeMs(clip));
+  if (clip.durationMs <= 0) return "⚠ won't play";
+  // Plays, with a catch (no sound here, or the file is cut short).
+  const flag = clip.media?.verdict === "note" ? "⚠ " : "";
+  return flag + (isTrimmed(clip) ? "✂ " : "") + formatTime(clipRuntimeMs(clip));
 }
 
 /**

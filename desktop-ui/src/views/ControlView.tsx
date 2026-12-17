@@ -18,6 +18,7 @@ import {
   type Store,
 } from "../store";
 import { isTauri } from "../transport";
+import { AUDIO, CONTAINERS, VIDEO, testFormats } from "../formats";
 import type {
   AppState,
   Aspect,
@@ -25,6 +26,7 @@ import type {
   Command,
   EndMode,
   HotkeyAction,
+  MediaInfo,
 } from "../types";
 
 type Send = (cmd: Command) => void;
@@ -40,6 +42,22 @@ export function ControlView({ store }: { store: Store }) {
   const { snap, connected, send } = store;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [modal, setModal] = useState<ModalRequest | null>(null);
+  const [formatsOpen, setFormatsOpen] = useState(false);
+
+  // Find out what this machine's player really plays (by playing a built-in
+  // sample of each kind) and tell the core. The native window only: a phone
+  // on the web remote is a different player.
+  const port = snap?.state.network.port;
+  useEffect(() => {
+    if (!isTauri || !port) return;
+    let stale = false;
+    testFormats(`http://127.0.0.1:${port}`).then((formats) => {
+      if (!stale) send({ type: "setFormats", payload: { formats } });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [send, port]);
 
   useTicker(!!snap && snap.state.transport.playing);
   const displayPos = useDisplayPosition(snap);
@@ -111,6 +129,7 @@ export function ControlView({ store }: { store: Store }) {
               posMs={displayPos}
               send={send}
               onClear={confirmClear}
+              onFormats={() => setFormatsOpen(true)}
             />
           </div>
         </div>
@@ -205,6 +224,8 @@ export function ControlView({ store }: { store: Store }) {
       </div>
 
       {isTauri && <DurationProber state={state} send={send} />}
+
+      {formatsOpen && <FormatsModal state={state} onClose={() => setFormatsOpen(false)} />}
 
       {!connected && <div className="disconnected-banner">Reconnecting…</div>}
 
@@ -521,11 +542,13 @@ function PlaylistSection({
   posMs,
   send,
   onClear,
+  onFormats,
 }: {
   snap: Snapshot;
   posMs: number;
   send: Send;
   onClear: () => void;
+  onFormats: () => void;
 }) {
   const state = snap.state;
   const { clips, selected, transport } = state;
@@ -557,6 +580,8 @@ function PlaylistSection({
             {isTauri
               ? "Drop video files anywhere on this window, or click “Add Files…”."
               : "Add files from the PlayBack app on the playback machine."}
+            <br />
+            H.264 in an .mp4 or .mov plays everywhere. “Formats” lists the rest.
           </div>
         )}
         {clips.map((clip, i) => {
@@ -577,7 +602,7 @@ function PlaylistSection({
                 clip.missing
                   ? `File not found: ${clip.path}`
                   : unplayable
-                  ? `${clip.path}\nThis machine's media engine can't decode this file — transcode to H.264 .mp4/.mov. Auto-advance skips it.`
+                  ? `${clip.path}\nThis machine can't play this file. Highlight it to see why and what fixes it. Auto-advance skips it.`
                   : `${clip.path}\nClick to cue · double-click to TAKE`
               }
               onClick={() => send({ type: "selectClip", payload: { id: clip.id } })}
@@ -626,6 +651,8 @@ function PlaylistSection({
       </div>
 
       <ClipLevelStrip state={state} send={send} />
+      <ClipFileStrip state={state} send={send} />
+      <ConvertBar state={state} send={send} />
 
       <div className="playlist-toolbar">
         <button
@@ -665,6 +692,13 @@ function PlaylistSection({
           onClick={() => move(1)}
         >
           ▼
+        </button>
+        <button
+          className="btn gray"
+          title="Which kinds of video file play on this machine, and what to do with the ones that don't"
+          onClick={onFormats}
+        >
+          Formats
         </button>
         <span className="toolbar-spacer" />
         <button
@@ -722,24 +756,297 @@ function ClipLevelStrip({ state, send }: { state: AppState; send: Send }) {
 function DurationProber({ state, send }: { state: AppState; send: Send }) {
   const clip = state.clips.find((c) => c.durationMs === null && !c.missing);
   if (!clip) return null;
-  const done = (durationMs: number) =>
+  // A converted clip keeps its id and gets a new file: test it afresh.
+  return <ProbeOne key={clip.id + "|" + clip.path} state={state} clip={clip} send={send} />;
+}
+
+function ProbeOne({ state, clip, send }: { state: AppState; clip: Clip; send: Send }) {
+  const reported = useRef(false);
+  const done = (durationMs: number) => {
+    if (reported.current) return;
+    reported.current = true;
     send({ type: "setClipDuration", payload: { id: clip.id, durationMs } });
+  };
+  // A file the engine neither opens nor refuses would stall the queue.
+  useEffect(() => {
+    const id = window.setTimeout(() => done(0), 20000);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <video
-      key={clip.id}
       style={{ display: "none" }}
-      preload="metadata"
+      preload="auto"
       muted
       src={mediaUrl(state, clip)}
-      onLoadedMetadata={(e) => {
-        const d = e.currentTarget.duration;
+      // "Loaded data" is the first frame decoded. Metadata alone isn't
+      // proof: an engine can describe a file it can't decode, and it lists
+      // the sound tracks only at this point.
+      onLoadedData={(e) => {
+        const v = e.currentTarget;
+        const d = v.duration;
         // No picture size means the engine can read the file but not its
         // video (it would play sound over black): that is not playable.
-        const hasPicture = e.currentTarget.videoWidth > 0;
+        const hasPicture = v.videoWidth > 0;
+        // Where the engine lists a file's sound tracks, an empty list for a
+        // file that has sound means the clip would play silent.
+        const tracks = (v as unknown as { audioTracks?: { length: number } }).audioTracks;
+        send({
+          type: "setClipDecode",
+          payload: {
+            id: clip.id,
+            videoWidth: v.videoWidth,
+            videoHeight: v.videoHeight,
+            hasAudio: tracks ? tracks.length > 0 : null,
+          },
+        });
         done(Number.isFinite(d) && hasPicture ? d * 1000 : 0);
       }}
       onError={() => done(0)}
     />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Formats — what's in the highlighted file, converting, the published list
+// ---------------------------------------------------------------------------
+
+const VERDICT_LABEL: Record<string, string> = {
+  ok: "PLAYS HERE",
+  note: "PLAYS, BUT…",
+  no: "WON'T PLAY HERE",
+  pending: "CHECKING…",
+};
+
+/** "MP4 · H.264 1920×1080 · 60 fps · AAC stereo · 48 kHz". */
+function fileFacts(m: MediaInfo | null | undefined): string | null {
+  if (!m || !m.probed || m.unreadable) return null;
+  const parts = [m.container];
+  if (m.video) parts.push(`${m.video.label} ${m.video.detail}`.trim());
+  parts.push(m.audio ? `${m.audio.label} ${m.audio.detail}`.trim() : "no sound");
+  return parts.join(" · ");
+}
+
+/**
+ * What the highlighted clip's file is and whether this machine plays it. A
+ * file that won't play says why here and offers the fix, so nobody has to
+ * guess or leave the app to find out.
+ */
+function ClipFileStrip({ state, send }: { state: AppState; send: Send }) {
+  const clip = state.selected
+    ? state.clips.find((c) => c.id === state.selected) ?? null
+    : null;
+  if (!clip || clip.missing) return null;
+  const m = clip.media ?? null;
+  const verdict =
+    m?.verdict || (clip.durationMs === null ? "pending" : isUnplayable(clip) ? "no" : "ok");
+  const facts = fileFacts(m);
+  const busy = state.convert?.status === "running";
+  const onProgram = state.transport.current === clip.id;
+  const trimmedLoop = clip.loop && isTrimmed(clip) && verdict !== "no";
+  const longGop = verdict !== "no" && !!m?.tip;
+
+  // Why a Convert button is greyed out, in the order someone would fix it.
+  const blocked = !state.ffmpeg
+    ? "Converting needs ffmpeg, which wasn't found on the playback machine. See Formats."
+    : state.showLock
+    ? "Show Lock is on. Unlock to convert."
+    : onProgram
+    ? "This clip is on the output. Kill it or take another clip first."
+    : busy
+    ? "Another conversion is running."
+    : null;
+  const convert = (mode: "remux" | "transcode" | "trim") =>
+    send({ type: "convertClip", payload: { id: clip.id, mode } });
+  const hasActions = (verdict !== "ok" && !!m?.fix) || trimmedLoop || longGop;
+
+  return (
+    <div className={"clip-file " + verdict}>
+      <div className="clip-file-line">
+        <span className="clip-file-badge">
+          {verdict === "note"
+            ? m?.cutShortS
+              ? "FILE IS CUT SHORT"
+              : "NO SOUND HERE"
+            : VERDICT_LABEL[verdict] ?? verdict}
+        </span>
+        <span className="clip-file-facts" title={clip.path}>
+          {facts ?? (verdict === "pending" ? "Reading the file…" : clip.path.split(/[\\/]/).pop())}
+        </span>
+      </div>
+      {m?.reasons.map((r, i) => (
+        <p key={i} className="clip-file-reason">
+          {r}
+        </p>
+      ))}
+      {longGop && <p className="clip-file-tip">{m?.tip}</p>}
+      {trimmedLoop && (
+        <p className="clip-file-tip">
+          A trimmed clip can hesitate for a moment each time it loops. A trimmed
+          copy holds only the Mark In to Mark Out range, so it loops cleanly.
+        </p>
+      )}
+      {hasActions && (
+        <div className="clip-file-actions">
+          {verdict !== "ok" && m?.fix === "remux" && (
+            <button
+              className="btn green"
+              disabled={!!blocked}
+              title="Writes a new MP4 beside the original with the same picture inside. Takes seconds. The original file is not changed."
+              onClick={() => convert("remux")}
+            >
+              Convert (rewrap, fast)
+            </button>
+          )}
+          {verdict !== "ok" && m?.fix === "transcode" && (
+            <button
+              className="btn green"
+              disabled={!!blocked}
+              title="Re-encodes the picture to H.264 in a new MP4 beside the original. Takes a while for long files. The original file is not changed."
+              onClick={() => convert("transcode")}
+            >
+              Convert to H.264
+            </button>
+          )}
+          {trimmedLoop && (
+            <button
+              className="btn gray"
+              disabled={!!blocked}
+              title="Writes a new file holding only the trimmed range and points this clip at it. The original file is not changed."
+              onClick={() => convert("trim")}
+            >
+              Make a trimmed copy
+            </button>
+          )}
+          {longGop && (
+            <button
+              className="btn gray"
+              disabled={!!blocked}
+              title="Re-encodes to H.264 with a keyframe every second, for fast jumps and a backup deck that catches up quickly. The original file is not changed."
+              onClick={() => convert("transcode")}
+            >
+              Re-encode for fast jumps
+            </button>
+          )}
+          {blocked && <span className="clip-file-blocked">{blocked}</span>}
+          {!blocked && state.transport.playing && (
+            <span className="clip-file-blocked">
+              A clip is playing. Converting works the processor hard: do it
+              before the show, not during.
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Progress of the running conversion, or the result of the last one. */
+function ConvertBar({ state, send }: { state: AppState; send: Send }) {
+  const job = state.convert;
+  if (!job) return null;
+  const what =
+    job.mode === "remux" ? "Rewrapping" : job.mode === "trim" ? "Writing a trimmed copy of" : "Re-encoding";
+  if (job.status === "running") {
+    return (
+      <div className="convert-bar">
+        <span className="convert-text">
+          {what} “{job.name}” · {Math.floor(job.percent)}%
+        </span>
+        <progress value={job.percent} max={100} />
+        <button className="btn gray" onClick={() => send({ type: "cancelConvert" })}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className={"convert-bar " + job.status}>
+      <span className="convert-text">
+        {job.status === "failed" ? `“${job.name}”: ` : ""}
+        {job.message}
+      </span>
+      <button className="btn gray" onClick={() => send({ type: "cancelConvert" })}>
+        OK
+      </button>
+    </div>
+  );
+}
+
+/** The published list: what plays everywhere, what plays on this machine. */
+function FormatsModal({ state, onClose }: { state: AppState; onClose: () => void }) {
+  const f = state.formats;
+  const column = (
+    title: string,
+    names: [string, string, string[]][],
+    got: Record<string, boolean> | undefined
+  ) => (
+    <div className="formats-col">
+      <h3>{title}</h3>
+      {names.map(([key, label]) => (
+        <div key={key} className={"formats-row " + (got?.[key] ? "yes" : "no")}>
+          <span className="formats-mark">{got?.[key] ? "✓" : "✕"}</span>
+          {label}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+        <h2>Formats</h2>
+        <div className="formats-safe">
+          <strong>Plays on every machine:</strong> H.264 picture with AAC sound
+          in an .mp4 or .mov file. When a client asks what to send, ask for
+          that.
+        </div>
+        <h3 className="formats-head">
+          What the playback machine plays
+          {f ? <span className="formats-engine"> · {f.engine}</span> : null}
+        </h3>
+        {f ? (
+          <div className="formats-grid">
+            {column("File types", CONTAINERS, f.containers)}
+            {column("Picture", VIDEO, f.video)}
+            {column("Sound", AUDIO, f.audio)}
+          </div>
+        ) : (
+          <p className="formats-note">
+            Testing… the app is playing a small sample of each kind on the
+            playback machine. This takes a few seconds after it starts.
+          </p>
+        )}
+        <p className="formats-note">
+          This list is a real test, not a guess: at startup the app plays a
+          small sample of each kind on the playback machine and ticks the
+          ones that come up. A file whose file type, picture and sound are
+          all ticked nearly always plays, and every file is checked again on
+          its own when it is added. The list differs from machine to machine
+          (ProRes plays on Macs, not on PCs), so check the backup deck's own
+          list when the two decks aren't the same kind of machine.
+        </p>
+        <h3 className="formats-head">Everything else</h3>
+        <p className="formats-note">
+          Add the file anyway. If it won't play, its row turns amber: highlight
+          it and the line under the playlist says why and offers{" "}
+          <strong>Convert</strong>. A rewrap (the picture is already a kind
+          this machine plays, in a file type it doesn't open) takes seconds
+          and loses nothing. A re-encode to H.264 takes longer. Either way the
+          new file is written beside the original, the playlist switches to
+          it, and the original is not changed.
+        </p>
+        <p className={"formats-note " + (state.ffmpeg ? "" : "formats-missing")}>
+          {state.ffmpeg
+            ? "ffmpeg (the converter) is on the playback machine: Convert is available."
+            : "ffmpeg (the converter) wasn't found on the playback machine, so the app can say that a file won't play but not why, and can't convert it. Install ffmpeg (Mac: brew install ffmpeg · PC: winget install ffmpeg) and restart AVPlayback."}
+        </p>
+        <div className="modal-actions">
+          <button className="btn gray" autoFocus onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

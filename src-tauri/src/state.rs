@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::sync::broadcast;
@@ -813,6 +813,21 @@ fn default_port() -> u16 {
     DEFAULT_PORT
 }
 
+/// The folder the app keeps its own files in.
+pub fn data_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    persist_path(app)?.parent().map(|p| p.to_path_buf())
+}
+
+/// The playlist was changed outside a command (a converted file took a
+/// clip's place): have a linked backup mirror it again.
+pub fn playlist_changed(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    let tx = shared.mirror_tx.lock().unwrap();
+    if let Some(tx) = &*tx {
+        let _ = tx.send(());
+    }
+}
+
 pub fn persist_path(app: &AppHandle) -> Option<std::path::PathBuf> {
     // Dev/test override so a second instance can run against its own state.
     if let Ok(p) = std::env::var("PLAYBACK_STATE") {
@@ -1200,9 +1215,10 @@ pub enum Command {
     // Formats
     /// What the media engine in the control window can play (live test).
     SetFormats { formats: serde_json::Value },
-    /// Convert a clip so this machine can play it: "auto" repackages when
-    /// the contents are already fine and re-encodes otherwise; "sync"
-    /// re-encodes with a keyframe every second for tight sync roll.
+    /// Write a new file for a clip and point the clip at it: "remux"
+    /// rewraps into an MP4 without touching the picture, "transcode"
+    /// re-encodes to H.264 with a keyframe every second, "trim" re-encodes
+    /// only the Mark In → Mark Out range (a seamless loop).
     ConvertClip { id: String, mode: String },
     CancelConvert,
     /// The media engine's own finding for a clip (decoded picture size),
@@ -1268,7 +1284,8 @@ pub struct Shared {
     /// Main side: smoothed round trip to the backup, in ms.
     pub rtt_ms: Mutex<f64>,
     /// Running ffmpeg conversion, so it can be cancelled.
-    pub convert_kill: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// Set to stop the conversion that is running.
+    pub convert_kill: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
 }
 
 impl Shared {
@@ -1684,15 +1701,19 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                 persist = false;
             }
             Command::SetClipDuration { id, duration_ms } => {
+                let formats = st.formats.clone();
                 if let Some(c) = st.clips.iter_mut().find(|c| c.id == id) {
                     if duration_ms.is_finite() && duration_ms >= 0.0 {
                         c.duration_ms = Some(duration_ms);
+                        // Whether it opened is half of the verdict.
+                        crate::media::judge(c, &formats);
                     }
                 }
             }
             Command::SetClipDecode { id, video_width, video_height, has_audio } => {
+                let formats = st.formats.clone();
                 if let Some(c) = st.clips.iter_mut().find(|c| c.id == id) {
-                    crate::media::apply_decode(c, video_width, video_height, has_audio);
+                    crate::media::apply_decode(c, &formats, video_width, video_height, has_audio);
                 }
                 mirror = false;
             }
@@ -2216,7 +2237,10 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                 persist = false;
             }
             Command::ConvertClip { id, mode } => {
-                if st.convert.is_none() && st.clips.iter().any(|c| c.id == id) {
+                let busy = st.convert.as_ref().map(|j| j.status == "running").unwrap_or(false);
+                // The clip on program keeps its file until it is off.
+                let on_program = st.transport.current.as_deref() == Some(id.as_str());
+                if !busy && !on_program && st.clips.iter().any(|c| c.id == id) {
                     convert = Some((id, mode));
                 }
                 persist = false;

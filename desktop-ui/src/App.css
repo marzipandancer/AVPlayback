@@ -325,6 +325,188 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
+/* What the highlighted file is, and whether this machine plays it. */
+.clip-file {
+  margin: 0 6px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #1c1c1c;
+  border: 1px solid #333333;
+  font-size: 12px;
+  color: #cccccc;
+}
+.clip-file.no {
+  background: #3a2a00;
+  border-color: var(--amber);
+  color: #ffffff;
+}
+.clip-file.note {
+  border-color: var(--amber);
+}
+.clip-file-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.clip-file-badge {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #1f5a2a;
+  color: #ffffff;
+}
+.clip-file.no .clip-file-badge,
+.clip-file.note .clip-file-badge {
+  background: var(--amber);
+  color: #000000;
+}
+.clip-file.pending .clip-file-badge {
+  background: #444444;
+}
+.clip-file-facts {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.clip-file-reason,
+.clip-file-tip {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.clip-file-tip {
+  color: #aaaaaa;
+  font-size: 12px;
+}
+.clip-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.clip-file-blocked {
+  font-size: 12px;
+  color: #bbbbbb;
+  flex: 1;
+  min-width: 160px;
+}
+
+.convert-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 6px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #12304a;
+  border: 1px solid #3f7fb5;
+  font-size: 13px;
+  color: #ffffff;
+}
+.convert-bar.done {
+  background: #173d1f;
+  border-color: #3f9a55;
+}
+.convert-bar.failed {
+  background: #5a1a14;
+  border-color: var(--alert);
+}
+.convert-bar.cancelled {
+  background: #2a2a2a;
+  border-color: #555555;
+}
+.convert-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.convert-bar progress {
+  width: 30%;
+  min-width: 80px;
+  height: 10px;
+  accent-color: #5aa2e0;
+}
+
+/* Formats panel */
+.modal.wide {
+  max-width: 760px;
+  width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.formats-safe {
+  padding: 9px 11px;
+  border-radius: 6px;
+  background: #173d1f;
+  border: 1px solid #3f9a55;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.formats-head {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--amber);
+}
+.formats-engine {
+  color: #aaaaaa;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.formats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.formats-col h3 {
+  margin: 0 0 5px;
+  font-size: 12px;
+  color: #aaaaaa;
+  font-weight: 600;
+}
+.formats-row {
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.formats-row.no {
+  color: #8a8a8a;
+}
+.formats-mark {
+  display: inline-block;
+  width: 18px;
+  font-weight: 700;
+  color: #5fd27a;
+}
+.formats-row.no .formats-mark {
+  color: #c66a5e;
+}
+.modal p.formats-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #cccccc;
+}
+.modal p.formats-missing {
+  color: #ffd27a;
+}
+.modal.wide .modal-actions {
+  margin-top: 16px;
+}
+@media (max-width: 620px) {
+  .formats-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 .playlist-toolbar {
   display: flex;
   gap: 8px;

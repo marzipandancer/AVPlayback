@@ -4,7 +4,7 @@ use axum::{
         ConnectInfo, Path, Query, Request, State,
     },
     http::{header, HeaderValue, StatusCode, Uri},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::get,
     Router,
 };
@@ -93,6 +93,7 @@ pub fn restart(app: AppHandle) {
                         .layer(axum::extract::DefaultBodyLimit::disable()),
                 )
                 .route("/help", get(help_handler))
+                .route("/format-samples/:name", get(sample_handler))
                 .fallback(static_handler)
                 .with_state(app2.clone());
 
@@ -141,11 +142,94 @@ async fn media_handler(
         st.clips.iter().find(|c| c.id == id).map(|c| c.path.clone())
     };
     match path {
-        Some(path) => match ServeFile::new(path).oneshot(req).await {
-            Ok(res) => res.into_response(),
-            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-        },
+        Some(path) => {
+            let mime = media_mime(&path);
+            match ServeFile::new(path).oneshot(req).await {
+                Ok(res) => {
+                    let mut res = res.into_response();
+                    if let (Some(mime), true) = (mime, res.status().is_success()) {
+                        if let Ok(v) = header::HeaderValue::from_str(&mime) {
+                            res.headers_mut().insert(header::CONTENT_TYPE, v);
+                        }
+                    }
+                    res
+                }
+                Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
+        }
         None => (StatusCode::NOT_FOUND, "no such clip").into_response(),
+    }
+}
+
+/// Content types the general-purpose guess gets wrong for video: a media
+/// engine can refuse a file it could play because of the label on it.
+fn media_mime(path: &str) -> Option<String> {
+    let ext = std::path::Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())?;
+    let mime = match ext.as_str() {
+        "ts" | "m2ts" | "mts" => "video/mp2t",
+        "mxf" => "application/mxf",
+        "m4v" => "video/mp4",
+        "m4a" => "audio/mp4",
+        "mkv" => "video/x-matroska",
+        _ => return None,
+    };
+    Some(mime.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Format samples — tiny files the control window plays to learn, for real,
+// what this machine's media engine can play (see tools/make-format-samples.sh)
+// ---------------------------------------------------------------------------
+
+#[derive(RustEmbed)]
+#[folder = "format-samples/"]
+struct FormatSamples;
+
+/// Serve a built-in sample the way real media is served: same content
+/// types, and with the byte ranges media engines insist on.
+async fn sample_handler(Path(name): Path<String>, headers: axum::http::HeaderMap) -> Response {
+    let Some(file) = FormatSamples::get(&name) else {
+        return (StatusCode::NOT_FOUND, "no such sample").into_response();
+    };
+    let data = file.data;
+    let total = data.len();
+    let mime = media_mime(&name)
+        .unwrap_or_else(|| mime_guess::from_path(&name).first_or_octet_stream().to_string());
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("bytes="))
+        .and_then(|v| {
+            let (a, b) = v.split_once('-')?;
+            if a.is_empty() {
+                // "-500": the last 500 bytes.
+                let n = b.parse::<usize>().ok()?.min(total);
+                (n > 0).then(|| (total - n, total - 1))
+            } else {
+                let a = a.parse::<usize>().ok()?;
+                let b = if b.is_empty() { total - 1 } else { b.parse::<usize>().ok()?.min(total - 1) };
+                (a <= b && a < total).then_some((a, b))
+            }
+        });
+    match range {
+        Some((a, b)) => (
+            StatusCode::PARTIAL_CONTENT,
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::ACCEPT_RANGES, "bytes".to_string()),
+                (header::CONTENT_RANGE, format!("bytes {a}-{b}/{total}")),
+            ],
+            data[a..=b].to_vec(),
+        )
+            .into_response(),
+        None => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, mime), (header::ACCEPT_RANGES, "bytes".to_string())],
+            data.into_owned(),
+        )
+            .into_response(),
     }
 }
 

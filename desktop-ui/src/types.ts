@@ -1,5 +1,7 @@
 // Mirrors the serde model in src-tauri/src/state.rs.
 
+import type { Formats } from "./formats";
+
 export interface Clip {
   id: string;
   path: string;
@@ -21,9 +23,49 @@ export interface Clip {
   media?: MediaInfo | null;
 }
 
-/** Filled in by the formats batch. */
+export interface MediaTrack {
+  /** "H.264", "HEVC (H.265) 10-bit", "Dolby Digital Plus (E-AC-3)". */
+  label: string;
+  key: string;
+  /** "1920×1080 · 59.94 fps" / "stereo · 48 kHz". */
+  detail: string;
+}
+
+/** What ffprobe found in a file and what the player made of it. */
 export interface MediaInfo {
+  /** ffprobe examined the file (false = ffmpeg isn't on this machine). */
+  probed: boolean;
+  unreadable: boolean;
+  container: string;
+  containerKey: string;
+  video: MediaTrack | null;
+  audio: MediaTrack | null;
+  width: number;
+  height: number;
+  fps: number;
+  interlaced: boolean;
+  oddVariant: boolean;
+  /** Seconds between keyframes. */
+  gopS: number | null;
+  /** Seconds of picture missing from the end (a copy that didn't finish). */
+  cutShortS: number | null;
+  /** false = the file has sound this machine's player doesn't play. */
+  sound: boolean | null;
   judged: boolean;
+  verdict: "ok" | "note" | "no" | "pending" | "";
+  /** Plain sentences: why, and what the fix does. */
+  reasons: string[];
+  fix: "remux" | "transcode" | null;
+  tip: string | null;
+}
+
+export interface ConvertJob {
+  clip: string;
+  name: string;
+  mode: "remux" | "transcode" | "trim";
+  percent: number;
+  status: "running" | "done" | "failed" | "cancelled";
+  message: string | null;
 }
 
 /**
@@ -199,8 +241,11 @@ export interface AppState {
   update: UpdateState;
   /** The native output window exists. */
   outputOpen: boolean;
-  convert: unknown | null;
-  formats: unknown | null;
+  /** The conversion that is running, or the result of the last one. */
+  convert: ConvertJob | null;
+  /** What the playback machine's player says it plays. */
+  formats: Formats | null;
+  /** ffmpeg and ffprobe were found on the playback machine. */
   ffmpeg: boolean;
 }
 
@@ -283,4 +328,19 @@ export type Command =
   | { type: "confirmQuit" }
   | { type: "cancelQuit" }
   | { type: "checkUpdate" }
-  | { type: "installUpdate" };
+  | { type: "installUpdate" }
+  | { type: "setFormats"; payload: { formats: Formats } }
+  | {
+      type: "setClipDecode";
+      payload: {
+        id: string;
+        videoWidth: number;
+        videoHeight: number;
+        hasAudio: boolean | null;
+      };
+    }
+  | {
+      type: "convertClip";
+      payload: { id: string; mode: "remux" | "transcode" | "trim" };
+    }
+  | { type: "cancelConvert" };
