@@ -68,12 +68,27 @@ export function ControlView({ store }: { store: Store }) {
     };
   }, [send]);
 
-  useHotkeys(snap, send);
+  // While a question is on screen, keys answer the question, not the show.
+  const pendingMain = !!snap?.state.sync.main && !snap.state.sync.main.accepted;
+  const quitPrompt = isTauri && !!snap?.state.quitPrompt;
+  const blocked = !!modal || pendingMain || quitPrompt;
+  useHotkeys(snap, send, !blocked);
+  useEffect(() => {
+    if (!quitPrompt) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Escape") send({ type: "cancelQuit" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [quitPrompt, send]);
 
   if (!snap) {
     return <div className="output-view output-waiting">Connecting…</div>;
   }
   const state = snap.state;
+  const onProgram = state.transport.current
+    ? state.clips.find((c) => c.id === state.transport.current) ?? null
+    : null;
 
   const confirmClear = () =>
     setModal({
@@ -84,7 +99,9 @@ export function ControlView({ store }: { store: Store }) {
     });
 
   return (
-    <div className="control-root">
+    <div className={"control-root" + (state.showLock ? " show-locked" : "")}>
+      <AlertsStrip state={state} send={send} />
+      <FollowBanner state={state} send={send} />
       <div className="columns">
         <div className="col">
           <div className="col-label">Playlist</div>
@@ -115,6 +132,25 @@ export function ControlView({ store }: { store: Store }) {
                 onClick={() => send({ type: "toggleFullscreen" })}
               >
                 Toggle Fullscreen
+              </button>
+              <button
+                // Re-keyed each time the lock swallows a command, so it flashes.
+                key={"lock" + state.lockDenied}
+                className={
+                  "btn lock-btn" +
+                  (state.showLock ? " on" : "") +
+                  (state.lockDenied > 0 && state.showLock ? " denied" : "")
+                }
+                title={
+                  state.showLock
+                    ? "Show Lock is ON: only TAKE, Pause, KILL, cueing and audio levels work. Click to unlock"
+                    : "Show Lock: during the show, block everything that could change the picture by accident (restart, jumps, trims, removing clips, display and network settings). TAKE, Pause, KILL, cueing and audio keep working"
+                }
+                onClick={() =>
+                  send({ type: "setShowLock", payload: { enabled: !state.showLock } })
+                }
+              >
+                {state.showLock ? "🔒 Show Lock ON" : "🔓 Show Lock"}
               </button>
               <button
                 className={"cog-btn" + (advancedOpen ? " selected" : "")}
@@ -172,6 +208,54 @@ export function ControlView({ store }: { store: Store }) {
 
       {!connected && <div className="disconnected-banner">Reconnecting…</div>}
 
+      {quitPrompt && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <h2>Quit AVPlayback?</h2>
+            <p>
+              {onProgram ? `“${onProgram.name}” is on the output. ` : ""}
+              Quitting closes the output window, so the screen it feeds loses
+              the picture.
+            </p>
+            <div className="modal-actions">
+              <button
+                className="btn gray"
+                autoFocus
+                onClick={() => send({ type: "cancelQuit" })}
+              >
+                Keep Running
+              </button>
+              <button className="btn red" onClick={() => send({ type: "confirmQuit" })}>
+                Quit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingMain && state.sync.main && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <h2>Use this deck as a backup?</h2>
+            <p>
+              <strong>{state.sync.main.name}</strong> (
+              {state.sync.main.addr.replace(/:\d+$/, "")}) wants to use this
+              deck as its backup. Its playlist replaces the one here, and its
+              cues, takes and pauses run here too. This deck's own playlist is
+              saved and can be put back afterwards.
+            </p>
+            <div className="modal-actions">
+              <button className="btn gray" onClick={() => send({ type: "declineMain" })}>
+                Decline
+              </button>
+              <button className="btn green" onClick={() => send({ type: "acceptMain" })}>
+                Accept
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -206,56 +290,200 @@ function SectionBar({ children }: { children: React.ReactNode }) {
 // Backup sync (built-in Simple Sync)
 // ---------------------------------------------------------------------------
 
+/** "3 ms ahead", "12 ms behind", "level". */
+function offsetLabel(ms: number): string {
+  const r = Math.round(ms);
+  return r === 0 ? "level" : `${Math.abs(r)} ms ${r > 0 ? "ahead" : "behind"}`;
+}
+
+/** Messages the operator must not miss: ports in use, failed saves, a closed
+ *  output. They sit here, on the control window, never on the program. */
+function AlertsStrip({ state, send }: { state: AppState; send: Send }) {
+  if (state.alerts.length === 0) return null;
+  return (
+    <div className="alerts">
+      {state.alerts.map((a) => (
+        <div key={a.key} className={"alert " + a.level}>
+          <span className="alert-text">
+            {a.level === "error" ? "⚠ " : ""}
+            {a.text}
+          </span>
+          <button
+            className="alert-x"
+            title="Hide this message"
+            onClick={() => send({ type: "dismissAlert", payload: { key: a.key } })}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Backup side: says plainly that another deck is driving this one. */
+function FollowBanner({ state, send }: { state: AppState; send: Send }) {
+  const m = state.sync.main;
+  if (m?.accepted) {
+    const off = state.sync.offsetMs;
+    return (
+      <div className="follow-banner">
+        <span>
+          <strong>BACKUP</strong> of {m.name}. This deck copies its playlist and
+          follows its cues, takes and pauses.
+          {off !== null ? ` Rolling ${offsetLabel(off)}.` : ""}
+        </span>
+        <button
+          className="btn gray"
+          title="Stop following the main deck. This deck keeps playing whatever it is playing"
+          onClick={() => send({ type: "declineMain" })}
+        >
+          Stop Following
+        </button>
+      </div>
+    );
+  }
+  if (!m && state.sync.ownSaved) {
+    return (
+      <div className="follow-banner idle">
+        <span>
+          This deck was a backup. The playlist it had before is saved.
+        </span>
+        <button
+          className="btn gray"
+          title="Replace the playlist copied from the main deck with the one this deck had before"
+          onClick={() => send({ type: "restoreOwnPlaylist" })}
+        >
+          Restore My Playlist
+        </button>
+      </div>
+    );
+  }
+  return null;
+}
+
 /**
  * Always-on main/backup pairing: pick another PlayBack deck seen on the
- * network and every show command (take, kill, pause, seeks, cueing — by
- * playlist position) mirrors to it, so main and backup sync-roll.
+ * network (or type its address). Once its operator accepts, its playlist
+ * becomes a copy of this one and every show command mirrors to it, so main
+ * and backup sync-roll. The status says how far apart the two are rolling.
  */
 function SyncRow({ state, send }: { state: AppState; send: Send }) {
   const s = state.sync;
+  const [manual, setManual] = useState(false);
+  const [addr, setAddr] = useState("");
   const followerKnown = !s.follower || s.peers.some((p) => p.addr === s.follower);
+  const b = s.backup;
+
+  let dot = "";
+  let status = "";
+  if (s.follower) {
+    if (b?.refused) {
+      dot = " refused";
+      status = `Not linked: ${b.refused}.`;
+    } else if (!s.linked) {
+      dot = " searching";
+      status = "connecting…";
+    } else if (!b?.accepted) {
+      dot = " searching";
+      status = "waiting for the backup deck's operator to accept";
+    } else {
+      dot = " linked";
+      const busy = s.mirror && s.mirror !== "mirrored";
+      status = busy
+        ? s.mirror
+        : b.offsetMs !== null
+        ? `sync-rolling · backup ${offsetLabel(b.offsetMs)}`
+        : "linked · playlist mirrored";
+    }
+  }
+
+  const link = () => {
+    const a = addr.trim();
+    if (!a) return;
+    send({
+      type: "setFollower",
+      payload: { target: a.includes(":") ? a : `${a}:3100` },
+    });
+    setManual(false);
+    setAddr("");
+  };
+
   return (
     <div className="sync-row">
       <span
         className="sync-label"
-        title="Pick a backup PlayBack deck: its playlist becomes a perfect copy of this one (media included, pushed over the network) and every show command mirrors to it in real time."
+        title="Pick a backup PlayBack deck: once its operator accepts, its playlist becomes a copy of this one (media included, pushed over the network) and every show command mirrors to it in real time."
       >
         Backup Sync
       </span>
-      <select
-        value={s.follower ?? ""}
-        title="PlayBack decks discovered on the network"
-        onChange={(e) =>
-          send({
-            type: "setFollower",
-            payload: { target: e.target.value || null },
-          })
-        }
-      >
-        <option value="">None (solo)</option>
-        {s.peers.map((p) => (
-          <option key={p.addr} value={p.addr}>
-            {p.name} ({p.addr})
-          </option>
-        ))}
-        {!followerKnown && (
-          <option value={s.follower!}>{s.follower} (not seen)</option>
-        )}
-      </select>
+      {manual ? (
+        <>
+          <input
+            className="sync-addr"
+            autoFocus
+            placeholder="backup's IP address, e.g. 10.1.10.42"
+            value={addr}
+            title="The other deck's Server IP (bottom right of its control window). Add :port if it isn't 3100"
+            onChange={(e) => setAddr(e.target.value.replace(/[^0-9.:]/g, ""))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") link();
+              if (e.key === "Escape") setManual(false);
+            }}
+          />
+          <button className="btn blue" onClick={link}>
+            Link
+          </button>
+          <button className="btn gray" onClick={() => setManual(false)}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <select
+          value={s.follower ?? ""}
+          title="PlayBack decks discovered on the network"
+          onChange={(e) => {
+            if (e.target.value === "__manual") {
+              setManual(true);
+              return;
+            }
+            send({
+              type: "setFollower",
+              payload: { target: e.target.value || null },
+            });
+          }}
+        >
+          <option value="">None (solo)</option>
+          {s.peers.map((p) => (
+            <option key={p.addr} value={p.addr}>
+              {p.name} ({p.addr})
+              {p.version === state.version
+                ? ""
+                : p.version
+                ? ` · version ${p.version}`
+                : " · older version"}
+            </option>
+          ))}
+          {!followerKnown && (
+            <option value={s.follower!}>{s.follower} (not seen on the network)</option>
+          )}
+          <option value="__manual">Type an address…</option>
+        </select>
+      )}
       <span
-        className={
-          "sync-dot" + (s.linked ? " linked" : s.follower ? " searching" : "")
-        }
+        className={"sync-dot" + dot}
         title={
-          s.linked
-            ? "Backup linked — playlist mirrored, commands sync-roll"
-            : s.follower
-            ? "Trying to reach the backup deck…"
-            : "No backup selected"
+          !s.follower
+            ? "No backup selected"
+            : dot === " linked"
+            ? "Backup linked: playlist mirrored, commands sync-roll"
+            : dot === " refused"
+            ? "The backup deck turned the link down"
+            : "Not linked yet"
         }
       />
-      <span className="sync-status" title={s.mirror || undefined}>
-        {s.linked ? s.mirror || "sync-rolling" : s.follower ? "connecting…" : ""}
+      <span className="sync-status" title={status || undefined}>
+        {status}
       </span>
     </div>
   );
@@ -502,10 +730,13 @@ function DurationProber({ state, send }: { state: AppState; send: Send }) {
       style={{ display: "none" }}
       preload="metadata"
       muted
-      src={mediaUrl(state, clip.id)}
+      src={mediaUrl(state, clip)}
       onLoadedMetadata={(e) => {
         const d = e.currentTarget.duration;
-        done(Number.isFinite(d) ? d * 1000 : 0);
+        // No picture size means the engine can read the file but not its
+        // video (it would play sound over black): that is not playable.
+        const hasPicture = e.currentTarget.videoWidth > 0;
+        done(Number.isFinite(d) && hasPicture ? d * 1000 : 0);
       }}
       onError={() => done(0)}
     />
@@ -581,7 +812,7 @@ function NowPlayingSection({
           <span className={"status-chip " + status.toLowerCase()}>{status}</span>
         </span>
       </SectionBar>
-      <ControlPreview snap={snap} posMs={posMs} />
+      <ControlPreview snap={snap} posMs={posMs} send={send} />
       <div
         className="now-playing-name"
         title={clip ? clip.path : "Output is black — TAKE plays the cued clip"}
@@ -655,14 +886,29 @@ function NowPlayingSection({
  * a visible seek-stutter — and re-aligns only on load/seek/pause changes or
  * when it has genuinely drifted (>1.5s, checked every 2s).
  */
-function ControlPreview({ snap, posMs }: { snap: Snapshot; posMs: number }) {
+function ControlPreview({
+  snap,
+  posMs,
+  send,
+}: {
+  snap: Snapshot;
+  posMs: number;
+  send: Send;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const state = snap.state;
   const t = state.transport;
   const clip = t.current
     ? state.clips.find((c) => c.id === t.current) ?? null
     : null;
-  const src = clip ? mediaUrl(state, clip.id, t.loadSeq) : null;
+  // A preview is a second decode of the program file. On this machine that
+  // is a switch; a remote browser would pull the whole file over the network
+  // as well, so remotes show it only when asked to on that device.
+  const [remoteOn, setRemoteOn] = useState(
+    () => !isTauri && window.localStorage.getItem("avp-remote-preview") === "1"
+  );
+  const enabled = isTauri ? state.previewEnabled : remoteOn;
+  const src = clip && enabled ? mediaUrl(state, clip) : null;
   const playing = t.playing && !!src;
 
   const posRef = useRef(0);
@@ -678,7 +924,7 @@ function ControlPreview({ snap, posMs }: { snap: Snapshot; posMs: number }) {
     if (v.readyState >= 1) sync();
     else v.addEventListener("loadedmetadata", sync, { once: true });
     return () => v.removeEventListener("loadedmetadata", sync);
-  }, [src, t.seekSeq]);
+  }, [src, t.seekSeq, t.loadSeq]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -690,7 +936,7 @@ function ControlPreview({ snap, posMs }: { snap: Snapshot; posMs: number }) {
       // Land on the frame the output is holding (end of clip, pause point).
       if (v.readyState >= 1) v.currentTime = posRef.current / 1000;
     }
-  }, [playing, src, t.seekSeq]);
+  }, [playing, src, t.seekSeq, t.loadSeq]);
 
   // Occasional drift correction; otherwise leave the element alone. Never
   // seek a paused element (e.g. autoplay still blocked) — that's pure thrash.
@@ -727,7 +973,31 @@ function ControlPreview({ snap, posMs }: { snap: Snapshot; posMs: number }) {
           preload="auto"
         />
       )}
-      <span className="preview-badge">PREVIEW</span>
+      {!enabled && (
+        <span className="preview-off">
+          {isTauri
+            ? "Preview is off"
+            : "Preview is off on this device (it streams the whole file here)"}
+        </span>
+      )}
+      <button
+        className="preview-badge"
+        title={
+          enabled
+            ? "Preview is on. Click to turn it off (frees a second decode of the playing file)"
+            : "Click to turn the preview on"
+        }
+        onClick={() => {
+          if (isTauri) {
+            send({ type: "setPreviewEnabled", payload: { enabled: !enabled } });
+          } else {
+            window.localStorage.setItem("avp-remote-preview", enabled ? "0" : "1");
+            setRemoteOn(!enabled);
+          }
+        }}
+      >
+        PREVIEW {enabled ? "ON" : "OFF"}
+      </button>
     </div>
   );
 }
@@ -1047,24 +1317,25 @@ function AdvancedSettings({
         </button>
       </div>
 
-      <SectionBar>Output Display Select</SectionBar>
+      <SectionBar>Output Display</SectionBar>
       <div className="advanced-row">
-        <span className="advanced-label">Select External Display</span>
+        <span className="advanced-label">Send the Output To</span>
         <select
           value={monitorSel}
-          title="Display the output window should open on"
+          title="Display the output window opens on. Automatic = the first display that isn't this one"
           onChange={(e) => setMonitorSel(Number(e.target.value))}
         >
           <option value={-1}>Automatic</option>
           {state.monitors.map((m, i) => (
             <option key={i} value={i}>
-              {m.name} ({m.width}×{m.height})
+              {i + 1}. {m.name} ({m.width}×{m.height})
+              {m.primary ? " · this screen" : ""}
             </option>
           ))}
         </select>
         <button
           className="btn blue"
-          title="Confirm the selected external display"
+          title="Use the selected display; an open output window moves there now"
           onClick={() =>
             send({
               type: "selectMonitor",
@@ -1074,14 +1345,28 @@ function AdvancedSettings({
         >
           Update
         </button>
+        <button
+          className="btn gray"
+          title="Show each display's number on that display for a few seconds"
+          onClick={() => send({ type: "identifyDisplays" })}
+        >
+          Identify
+        </button>
       </div>
+      {state.monitorKey && state.selectedMonitor === null && state.span.length < 2 && (
+        <div className="advanced-note warn">
+          The chosen display “{state.monitorKey.name}” ({state.monitorKey.width}×
+          {state.monitorKey.height}) is not connected. The output uses another
+          display until it is back.
+        </div>
+      )}
       <div className="advanced-row">
         <span className="advanced-label">Launch Fullscreen by Default</span>
         <input
           type="checkbox"
           className="advanced-check"
           checked={state.launchFullscreen}
-          title="Open the output window fullscreen as soon as it launches"
+          title="Open the output window fullscreen as soon as it launches (when there is a second display to put it on)"
           onChange={(e) =>
             send({
               type: "setLaunchFullscreen",
@@ -1090,6 +1375,7 @@ function AdvancedSettings({
           }
         />
       </div>
+      <SpanRows state={state} send={send} />
 
       <SectionBar>Hotkeys</SectionBar>
       {HOTKEY_ROWS.map(({ action, label }) => (
@@ -1150,7 +1436,7 @@ function AdvancedSettings({
         </button>
       </div>
       {state.network.error && (
-        <div className="network-error">{state.network.error}</div>
+        <div className="network-error">⚠ {state.network.error}</div>
       )}
 
       <SectionBar>Remote Access</SectionBar>
@@ -1182,6 +1468,21 @@ function AdvancedSettings({
         <span className="advanced-label">Output URL</span>
         <span className="advanced-value">{state.network.outputUrl}</span>
       </div>
+
+      <SectionBar>This Machine</SectionBar>
+      <UpdateRow state={state} send={send} />
+      {isTauri && (
+        <div className="advanced-row">
+          <span className="advanced-label">Show Log</span>
+          <button
+            className="btn gray"
+            title="Open the folder of dated log files: every command, where it came from, sync link events and errors"
+            onClick={() => send({ type: "openLogs" })}
+          >
+            Open Log Folder
+          </button>
+        </div>
+      )}
 
       <SectionBar>Other Settings</SectionBar>
       <div className="advanced-row">
@@ -1261,6 +1562,137 @@ function HotkeyRow({
       >
         Clear
       </button>
+    </div>
+  );
+}
+
+/**
+ * Span: treat two or more displays as one canvas (an LED wall fed by two
+ * outputs of a dock, an adapter or a graphics card). One borderless window
+ * covers them all and one decode fills it, so the halves can't drift apart.
+ */
+function SpanRows({ state, send }: { state: AppState; send: Send }) {
+  const inSpan = (i: number) => {
+    const m = state.monitors[i];
+    return state.span.some(
+      (k) => k.name === m.name && k.width === m.width && k.height === m.height
+    );
+  };
+  const [picked, setPicked] = useState<number[]>(() =>
+    state.monitors.map((_, i) => i).filter(inSpan)
+  );
+  const active = state.span.length >= 2;
+  const chosen = picked.filter((i) => i < state.monitors.length);
+  const ms = chosen.map((i) => state.monitors[i]);
+  const w = ms.length
+    ? Math.max(...ms.map((m) => m.x + m.width)) - Math.min(...ms.map((m) => m.x))
+    : 0;
+  const h = ms.length
+    ? Math.max(...ms.map((m) => m.y + m.height)) - Math.min(...ms.map((m) => m.y))
+    : 0;
+  if (state.monitors.length < 2 && !active) return null;
+  return (
+    <>
+      <div className="advanced-row span-row">
+        <span
+          className="advanced-label"
+          title="Stretch the output across several displays as one canvas, for an LED wall or a blend fed by two outputs"
+        >
+          Span Displays as One Canvas
+        </span>
+        <span className="span-picks">
+          {state.monitors.map((m, i) => (
+            <label key={i} title={`${m.name} (${m.width}×${m.height})`}>
+              <input
+                type="checkbox"
+                checked={picked.includes(i)}
+                onChange={(e) =>
+                  setPicked((p) =>
+                    e.target.checked ? [...p, i].sort() : p.filter((x) => x !== i)
+                  )
+                }
+              />
+              {i + 1}
+            </label>
+          ))}
+        </span>
+        <button
+          className="btn blue"
+          disabled={chosen.length < 2}
+          title="Stretch the output across the ticked displays"
+          onClick={() => send({ type: "setSpan", payload: { indexes: chosen } })}
+        >
+          Span
+        </button>
+        <button
+          className="btn gray"
+          disabled={!active}
+          title="Go back to one display"
+          onClick={() => {
+            send({ type: "setSpan", payload: { indexes: [] } });
+            setPicked([]);
+          }}
+        >
+          Off
+        </button>
+      </div>
+      {(active || chosen.length >= 2) && (
+        <div className="advanced-note">
+          {active ? "Spanning now. " : ""}
+          Canvas {w}×{h} pixels across {chosen.length} displays. Arrange the
+          displays side by side (or stacked) in the system's display settings
+          so they line up; Fill or Stretch under Output Geometry makes the
+          picture cover the whole canvas.
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Updates are looked for quietly and only installed when asked. */
+function UpdateRow({ state, send }: { state: AppState; send: Send }) {
+  const u = state.update;
+  const text =
+    u.status === "checking"
+      ? "Checking…"
+      : u.status === "available"
+      ? `Version ${u.version} is available. Update every deck of a main/backup pair together, and not on a show day.`
+      : u.status === "installing"
+      ? "Downloading and installing…"
+      : u.status === "ready"
+      ? "Installed. Restart AVPlayback to finish."
+      : u.status === "current"
+      ? `Version ${state.version} is the newest.`
+      : u.status === "error"
+      ? `Could not check: ${u.detail ?? "no connection"}`
+      : `Version ${state.version}`;
+  return (
+    <div className="advanced-row">
+      <span className="advanced-label">Updates</span>
+      <span className="advanced-value update-text">{text}</span>
+      {isTauri &&
+        (u.status === "available" || u.status === "ready" ? (
+          <button
+            className="btn blue"
+            title={
+              u.status === "ready"
+                ? "Restart the app to run the new version"
+                : "Download and install the new version now"
+            }
+            onClick={() => send({ type: "installUpdate" })}
+          >
+            {u.status === "ready" ? "Restart Now" : "Install"}
+          </button>
+        ) : (
+          <button
+            className="btn gray"
+            disabled={u.status === "checking" || u.status === "installing"}
+            title="Look for a newer version of AVPlayback"
+            onClick={() => send({ type: "checkUpdate" })}
+          >
+            Check
+          </button>
+        ))}
     </div>
   );
 }

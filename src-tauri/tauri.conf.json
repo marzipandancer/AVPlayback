@@ -1,6 +1,6 @@
 {
   "$schema": "https://tauri.app/v1/schema.json",
-  "package": { "productName": "AVPlayback", "version": "0.1.6" },
+  "package": { "productName": "AVPlayback", "version": "0.2.0" },
   "build": {
     "beforeDevCommand": "pnpm --dir ./desktop-ui dev",
     "devPath": "http://localhost:5174",
@@ -13,7 +13,7 @@
     },
     "updater": {
       "active": true,
-      "dialog": true,
+      "dialog": false,
       "endpoints": [
         "https://github.com/marzipandancer/AVPlayback/releases/latest/download/latest.json"
       ],
@@ -41,7 +41,8 @@
         "minHeight": 600,
         "maximized": true,
         "resizable": true,
-        "fileDropEnabled": true
+        "fileDropEnabled": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ]
   }

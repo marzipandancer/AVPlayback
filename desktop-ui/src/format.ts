@@ -96,19 +96,26 @@ export function videoGeometryStyle(g: Geometry): CSSProperties {
   }
 }
 
+/** Short stable tag for a path, so a clip whose file changes gets a new URL. */
+function pathTag(path: string): string {
+  let h = 5381;
+  for (let i = 0; i < path.length; i++) h = ((h << 5) + h + path.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
 /**
- * Base URL for streaming a clip. Native windows go straight to the built-in
+ * URL for streaming a clip. Native windows go straight to the built-in
  * server; web clients use a relative URL on whatever host served them.
  *
- * Native windows must use loopback, not the LAN IP: on Windows the app
- * origin is https://tauri.localhost (a secure context), and Chromium blocks
- * plain-http media from any host EXCEPT loopback as mixed content. When the
- * server is bound to one specific interface, loopback isn't listening, so
- * fall back to that interface's IP (pre-fix behavior).
+ * Native windows always use loopback: on Windows the app origin is
+ * https://tauri.localhost (a secure context), and Chromium blocks plain-http
+ * media from any host EXCEPT loopback as mixed content. The server listens
+ * on loopback whichever network port it is tied to.
+ *
+ * The URL is the same every time a clip is loaded, so the output can have
+ * the cued clip ready before it is taken.
  */
-export function mediaUrl(state: AppState, id: string, loadSeq?: number): string {
-  const host = state.network.iface ? state.network.ip : "127.0.0.1";
-  const base = isTauri ? `http://${host}:${state.network.port}` : "";
-  const bust = loadSeq !== undefined ? `?v=${loadSeq}` : "";
-  return `${base}/media/${id}${bust}`;
+export function mediaUrl(state: AppState, clip: Clip): string {
+  const base = isTauri ? `http://127.0.0.1:${state.network.port}` : "";
+  return `${base}/media/${clip.id}?r=${pathTag(clip.path)}`;
 }

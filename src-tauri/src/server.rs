@@ -1,21 +1,23 @@
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Path, Query, Request, State,
+        ConnectInfo, Path, Query, Request, State,
     },
-    http::{header, StatusCode, Uri},
+    http::{header, HeaderValue, StatusCode, Uri},
     response::IntoResponse,
     routing::get,
     Router,
 };
-use std::collections::HashMap;
 use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use crate::state::{self, Shared};
+use crate::state::{self, Shared, Source};
 
 /// The web remote serves the same built frontend bundle the native windows
 /// use; the app decides between control/output views from the URL path.
@@ -29,63 +31,95 @@ struct Assets;
 const HELP_HTML: &str = include_str!("../../docs/AVPlayback_UserGuide.html");
 const HELP_ADDR_PLACEHOLDER: &str = "10.1.10.140:3100";
 
+/// A main deck that declares a version pings once a second; one that has
+/// gone this long without a word is gone (a pulled cable closes nothing).
+const MAIN_SILENCE: Duration = Duration::from_secs(6);
+
 /// (Re)start the web server using the network settings currently in state.
 /// Any previous server task is aborted first.
 pub fn restart(app: AppHandle) {
     let shared = app.state::<Shared>();
-    if let Some(handle) = shared.server.lock().unwrap().take() {
+    for handle in shared.server.lock().unwrap().drain(..) {
         handle.abort();
     }
 
-    let app2 = app.clone();
-    let task = tauri::async_runtime::spawn(async move {
-        // Give the previous listener a moment to release the port.
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let (ip, port) = {
+        let st = shared.st();
+        (st.network.bind_ip(), st.network.port)
+    };
+    // The app's own windows always talk to 127.0.0.1, whichever network
+    // port the server is tied to: a page loaded from the app may not fetch
+    // media from another address on Windows.
+    let mut addrs = vec![SocketAddr::new(ip, port)];
+    if !ip.is_unspecified() && !ip.is_loopback() {
+        addrs.push(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
+    }
 
-        let (ip, port) = {
-            let shared = app2.state::<Shared>();
-            let st = shared.state.lock().unwrap();
-            (st.network.bind_ip(), st.network.port)
-        };
+    let mut tasks = Vec::new();
+    for (n, addr) in addrs.into_iter().enumerate() {
+        let app2 = app.clone();
+        tasks.push(tauri::async_runtime::spawn(async move {
+            // Give the previous listener a moment to release the port.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let listener = match tokio::net::TcpListener::bind(addr).await {
+                Ok(l) => {
+                    if n == 0 {
+                        set_error(&app2, None);
+                    }
+                    l
+                }
+                Err(e) => {
+                    crate::log::line("server", &format!("could not listen on {addr}: {e}"));
+                    if n == 0 {
+                        set_error(
+                            &app2,
+                            Some(format!(
+                                "Port {} is in use by another program, so web remotes, the web output and Backup Sync are off ({e}). Pick another port in Advanced Settings, or close the other program and press Apply.",
+                                addr.port()
+                            )),
+                        );
+                    }
+                    return;
+                }
+            };
 
-        let listener = match tokio::net::TcpListener::bind((ip, port)).await {
-            Ok(l) => {
-                set_error(&app2, None);
-                l
-            }
-            Err(e) => {
-                set_error(&app2, Some(format!("Could not listen on {ip}:{port}: {e}")));
-                return;
-            }
-        };
+            let router = Router::new()
+                .route("/ws", get(ws_handler))
+                .route("/media/:id", get(media_handler))
+                .route("/sync/have/:fp", get(sync_have_handler))
+                .route(
+                    "/sync/media/:fp",
+                    axum::routing::post(sync_upload_handler)
+                        .layer(axum::extract::DefaultBodyLimit::disable()),
+                )
+                .route("/help", get(help_handler))
+                .fallback(static_handler)
+                .with_state(app2.clone());
 
-        let router = Router::new()
-            .route("/ws", get(ws_handler))
-            .route("/media/:id", get(media_handler))
-            .route("/sync/have/:fp", get(sync_have_handler))
-            .route(
-                "/sync/media/:fp",
-                axum::routing::post(sync_upload_handler)
-                    .layer(axum::extract::DefaultBodyLimit::disable()),
+            // Nagle off: commands are a few bytes each and must leave now,
+            // not when the previous packet has been acknowledged.
+            let served = axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
             )
-            .route("/help", get(help_handler))
-            .fallback(static_handler)
-            .with_state(app2.clone());
-
-        if let Err(e) = axum::serve(listener, router).await {
-            set_error(&app2, Some(format!("Web server stopped: {e}")));
-        }
-    });
-
-    *app.state::<Shared>().server.lock().unwrap() = Some(task);
+            .tcp_nodelay(true)
+            .await;
+            if let Err(e) = served {
+                set_error(&app2, Some(format!("The web server stopped: {e}")));
+            }
+        }));
+    }
+    *shared.server.lock().unwrap() = tasks;
 }
 
 fn set_error(app: &AppHandle, error: Option<String>) {
     {
         let shared = app.state::<Shared>();
-        let mut st = shared.state.lock().unwrap();
-        st.network.error = error;
+        let mut st = shared.st();
+        st.network.error = error.clone();
     }
+    // Also where the operator is looking, not only inside Advanced Settings.
+    state::set_alert(app, "server", error.map(|e| ("error", e)));
     state::broadcast(app);
 }
 
@@ -103,7 +137,7 @@ async fn media_handler(
 ) -> impl IntoResponse {
     let path = {
         let shared = app.state::<Shared>();
-        let st = shared.state.lock().unwrap();
+        let st = shared.st();
         st.clips.iter().find(|c| c.id == id).map(|c| c.path.clone())
     };
     match path {
@@ -123,11 +157,33 @@ fn valid_fp(fp: &str) -> bool {
     (16..=64).contains(&fp.len()) && fp.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Media may only be pushed here by the main deck this deck's operator
+/// accepted.
+fn from_accepted_main(app: &AppHandle, remote: &SocketAddr) -> bool {
+    let shared = app.state::<Shared>();
+    let st = shared.st();
+    st.sync
+        .main
+        .as_ref()
+        .map(|m| {
+            m.accepted
+                && m.addr
+                    .parse::<SocketAddr>()
+                    .map(|a| a.ip() == remote.ip())
+                    .unwrap_or(false)
+        })
+        .unwrap_or(false)
+}
+
 /// Does this deck's sync-media cache already hold content `fp`?
 async fn sync_have_handler(
     Path(fp): Path<String>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
     State(app): State<AppHandle>,
 ) -> impl IntoResponse {
+    if !from_accepted_main(&app, &remote) {
+        return StatusCode::FORBIDDEN;
+    }
     if !valid_fp(&fp) {
         return StatusCode::BAD_REQUEST;
     }
@@ -155,9 +211,13 @@ async fn sync_have_handler(
 async fn sync_upload_handler(
     Path(fp): Path<String>,
     Query(params): Query<HashMap<String, String>>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
     State(app): State<AppHandle>,
     req: Request,
 ) -> impl IntoResponse {
+    if !from_accepted_main(&app, &remote) {
+        return (StatusCode::FORBIDDEN, "this deck has not accepted a main deck");
+    }
     if !valid_fp(&fp) {
         return (StatusCode::BAD_REQUEST, "bad fingerprint");
     }
@@ -168,7 +228,6 @@ async fn sync_upload_handler(
     let final_path = dir.join(format!("{fp}_{name}"));
     let tmp_path = dir.join(format!(".{fp}.part"));
 
-    use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
     let mut file = match tokio::fs::File::create(&tmp_path).await {
         Ok(f) => f,
@@ -230,7 +289,7 @@ async fn static_handler(uri: Uri) -> impl IntoResponse {
 async fn help_handler(State(app): State<AppHandle>) -> impl IntoResponse {
     let addr = {
         let shared = app.state::<Shared>();
-        let st = shared.state.lock().unwrap();
+        let st = shared.st();
         format!("{}:{}", st.network.ip, st.network.port)
     };
     (
@@ -243,58 +302,129 @@ async fn help_handler(State(app): State<AppHandle>) -> impl IntoResponse {
 // WebSocket sync
 // ---------------------------------------------------------------------------
 
+/// What a websocket is: a browser remote, or a main deck driving this one.
+#[derive(Clone)]
+enum Role {
+    Remote,
+    Main { conn: u64, pings: bool },
+}
+
 async fn ws_handler(
     ws: WebSocketUpgrade,
     Query(params): Query<HashMap<String, String>>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
     State(app): State<AppHandle>,
 ) -> impl IntoResponse {
-    // A main deck connects with ?role=sync; commands it mirrors here are
-    // applied but never re-forwarded (see dispatch_ext).
-    let from_sync = params.get("role").map(|r| r == "sync").unwrap_or(false);
-    ws.on_upgrade(move |socket| handle_socket(socket, app, from_sync))
+    // A main deck connects with ?role=sync. It is let in, shown to this
+    // deck's operator, and its commands only take effect once accepted.
+    let role = if params.get("role").map(|r| r == "sync").unwrap_or(false) {
+        let name = params
+            .get("name")
+            .cloned()
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| remote.ip().to_string());
+        let declared = params.get("v").cloned();
+        let version = declared.clone().unwrap_or_else(|| "0.1 (older)".into());
+        match state::main_connected(&app, name, remote.to_string(), version) {
+            Ok(conn) => Role::Main { conn, pings: declared.is_some() },
+            Err(why) => {
+                let ascii: String = why.chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).collect();
+                let mut res = (StatusCode::CONFLICT, why).into_response();
+                if let Ok(v) = HeaderValue::from_str(&ascii) {
+                    res.headers_mut().insert("x-avplayback-refused", v);
+                }
+                return res;
+            }
+        }
+    } else {
+        Role::Remote
+    };
+    ws.on_upgrade(move |socket| handle_socket(socket, app, role))
 }
 
-async fn handle_socket(socket: WebSocket, app: AppHandle, from_sync: bool) {
-    let mut rx = app.state::<Shared>().tx.subscribe();
+async fn handle_socket(socket: WebSocket, app: AppHandle, role: Role) {
+    let shared = app.state::<Shared>();
+    let mut rx = shared.tx.subscribe();
+    let mut kick = shared.sync_in_kick.subscribe();
     let (mut sender, mut receiver) = socket.split();
+    let main_conn = match &role {
+        Role::Main { conn, .. } => Some(*conn),
+        Role::Remote => None,
+    };
+    let watch_silence = matches!(role, Role::Main { pings: true, .. });
 
     // Full state on connect, then push every broadcast.
     let initial = state::state_json(&app).to_string();
-    if sender.send(Message::Text(initial)).await.is_err() {
-        return;
-    }
-
-    loop {
-        tokio::select! {
-            update = rx.recv() => {
-                match update {
-                    Ok(json) => {
-                        if sender.send(Message::Text(json)).await.is_err() {
-                            break;
+    if sender.send(Message::Text(initial)).await.is_ok() {
+        let mut idle = tokio::time::interval(Duration::from_secs(2));
+        let mut last_heard = std::time::Instant::now();
+        loop {
+            tokio::select! {
+                update = rx.recv() => {
+                    match update {
+                        Ok(json) => {
+                            if sender.send(Message::Text(json)).await.is_err() {
+                                break;
+                            }
                         }
+                        // Lagged: skip to the most recent state.
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => break,
                     }
-                    // Lagged: skip to the most recent state.
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(_) => break,
                 }
-            }
-            incoming = receiver.next() => {
-                match incoming {
-                    Some(Ok(Message::Text(text))) => {
-                        if let Ok(cmd) = serde_json::from_str::<state::Command>(&text) {
-                            let app = app.clone();
-                            // Dispatch does blocking work (persistence, window
-                            // ops); keep it off this reactor thread.
-                            tauri::async_runtime::spawn_blocking(move || {
-                                state::dispatch_ext(&app, cmd, from_sync);
-                            });
-                        }
+                // This deck's operator declined the main deck.
+                _ = kick.changed(), if main_conn.is_some() => break,
+                _ = idle.tick(), if watch_silence => {
+                    if last_heard.elapsed() > MAIN_SILENCE {
+                        crate::log::line("sync", "main deck went silent; dropping its connection");
+                        break;
                     }
-                    Some(Ok(Message::Close(_))) | None => break,
-                    Some(Err(_)) => break,
-                    _ => {}
+                }
+                incoming = receiver.next() => {
+                    last_heard = std::time::Instant::now();
+                    match incoming {
+                        Some(Ok(Message::Text(text))) => {
+                            match serde_json::from_str::<state::Command>(&text) {
+                                Ok(mut cmd) => {
+                                    let source = match main_conn {
+                                        Some(conn) => {
+                                            // Nothing a main deck sends counts
+                                            // until this deck's operator has
+                                            // accepted it.
+                                            let ok = app.state::<Shared>().st().sync.main.as_ref()
+                                                .map(|m| m.conn == conn && m.accepted)
+                                                .unwrap_or(false);
+                                            if !ok {
+                                                continue;
+                                            }
+                                            Source::Sync
+                                        }
+                                        None => Source::Remote,
+                                    };
+                                    // Stamp the playhead with its arrival
+                                    // time before it waits in any queue.
+                                    if let state::Command::SyncClock { recv_epoch_ms, .. } = &mut cmd {
+                                        *recv_epoch_ms = state::epoch_ms();
+                                    }
+                                    // One queue for every source keeps
+                                    // commands in the order they arrived.
+                                    state::submit(&app, cmd, source);
+                                }
+                                Err(e) => {
+                                    let head: String = text.chars().take(120).collect();
+                                    crate::log::line("server", &format!("ignored a command this version doesn't know: {head} ({e})"));
+                                }
+                            }
+                        }
+                        Some(Ok(Message::Close(_))) | None => break,
+                        Some(Err(_)) => break,
+                        _ => {}
+                    }
                 }
             }
         }
+    }
+    if let Some(conn) = main_conn {
+        state::main_disconnected(&app, conn);
     }
 }

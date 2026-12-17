@@ -129,6 +129,9 @@ export function useHotkeys(
       const cmd = commandFor(combo, hk);
       if (cmd) {
         e.preventDefault();
+        // A held key repeats. Stepping the cue or the playhead may repeat;
+        // TAKE, KILL, pause and the rest fire once per press.
+        if (e.repeat && cmd.type !== "selectDelta" && cmd.type !== "jump") return;
         send(cmd);
       }
     };

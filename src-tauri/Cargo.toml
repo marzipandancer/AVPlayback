@@ -1,8 +1,8 @@
 [package]
 name = "app"
-version = "0.1.0"
+version = "0.2.0"
 description = "AVPlayback — playlist video playback for live events, with remote web control"
-authors = ["you"]
+authors = ["AV Factory"]
 license = ""
 repository = ""
 default-run = "app"
@@ -33,6 +33,15 @@ gethostname = "0.5"
 reqwest = { version = "0.12", default-features = false, features = ["stream"] }
 sha2 = "0.10"
 tokio-util = { version = "0.7", features = ["io"] }
+# Each network port's broadcast address, for deck discovery beacons.
+if-addrs = "0.13"
+# Local timestamps for the show log.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Display names (NSScreen) and the output window's level when spanning.
+objc = "0.2"
+cocoa = "0.24"
 
 [features]
 # this feature is used for production builds or when `devPath` points to the filesystem and the built-in dev server is disabled.

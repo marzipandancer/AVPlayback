@@ -15,6 +15,15 @@ export interface Clip {
   outMs: number | null;
   /** Per-clip audio level, multiplied with the master volume. */
   gain: number;
+  /** Content fingerprint; set on clips mirrored from a main deck. */
+  fp?: string | null;
+  /** What is inside the file and whether this machine can play it. */
+  media?: MediaInfo | null;
+}
+
+/** Filled in by the formats batch. */
+export interface MediaInfo {
+  judged: boolean;
 }
 
 /**
@@ -46,6 +55,10 @@ export interface TransportState {
   muted: boolean;
   /** Playback failure reported by the output; cleared by the next load. */
   error: string | null;
+  /** Where a fresh load starts (the in point, or a backup's join position). */
+  startMs: number;
+  /** Mark Out was pressed during this pass: don't cut at the out point yet. */
+  ignoreOut: boolean;
 }
 
 export interface Iface {
@@ -68,6 +81,26 @@ export interface Peer {
   name: string;
   /** "ip:port" of the peer's built-in server. */
   addr: string;
+  /** The peer's app version; null for builds before 0.2. */
+  version: string | null;
+}
+
+/** Main side: what the linked backup deck says about itself. */
+export interface BackupInfo {
+  version: string;
+  accepted: boolean;
+  /** Why the backup turned the link down, in words. */
+  refused: string | null;
+  /** The backup's measured offset from this deck (ms; + = ahead). */
+  offsetMs: number | null;
+}
+
+/** Backup side: the main deck driving this one. */
+export interface MainInfo {
+  name: string;
+  addr: string;
+  version: string;
+  accepted: boolean;
 }
 
 /** Built-in Simple Sync: main deck mirrors show commands to a backup deck. */
@@ -77,6 +110,12 @@ export interface SyncState {
   linked: boolean;
   /** Playlist mirroring status ("", "scanning…", "uploading 1/3 (40%)", "mirrored"…). */
   mirror: string;
+  backup: BackupInfo | null;
+  main: MainInfo | null;
+  /** Backup side: this deck's measured offset from the main (ms; + = ahead). */
+  offsetMs: number | null;
+  /** Backup side: this deck's own playlist was set aside and can be restored. */
+  ownSaved: boolean;
 }
 
 export interface MonitorInfo {
@@ -86,6 +125,27 @@ export interface MonitorInfo {
   x: number;
   y: number;
   scale: number;
+  /** The display with the menu bar / taskbar (the operator's screen). */
+  primary: boolean;
+}
+
+export interface MonitorKey {
+  name: string;
+  width: number;
+  height: number;
+}
+
+/** Something the operator should know, shown at the top of the control window. */
+export interface Alert {
+  key: string;
+  level: "error" | "warn";
+  text: string;
+}
+
+export interface UpdateState {
+  status: "" | "checking" | "current" | "available" | "installing" | "ready" | "error";
+  version: string | null;
+  detail: string | null;
 }
 
 /** Combo strings from KeyboardEvent.code with modifier prefixes (see hotkeys.ts). */
@@ -119,8 +179,29 @@ export interface AppState {
   launchFullscreen: boolean;
   network: Network;
   monitors: MonitorInfo[];
+  /** Where the chosen display sits in `monitors` now; null = automatic or not connected. */
   selectedMonitor: number | null;
+  /** The display chosen for the output, remembered by what it is. */
+  monitorKey: MonitorKey | null;
+  /** Displays the output stretches across as one canvas (two or more = span). */
+  span: MonitorKey[];
   sync: SyncState;
+  /** Show Lock: only take, pause, kill, cueing and audio stay live. */
+  showLock: boolean;
+  /** Bumped each time the lock swallowed a command. */
+  lockDenied: number;
+  previewEnabled: boolean;
+  hintsEnabled: boolean;
+  quickStartSeen: boolean;
+  alerts: Alert[];
+  /** The operator asked to close the app while a clip is loaded. */
+  quitPrompt: boolean;
+  update: UpdateState;
+  /** The native output window exists. */
+  outputOpen: boolean;
+  convert: unknown | null;
+  formats: unknown | null;
+  ffmpeg: boolean;
 }
 
 export type Command =
@@ -140,6 +221,7 @@ export type Command =
   | { type: "takeIndex"; payload: { index: number } }
   | { type: "setFollower"; payload: { target: string | null } }
   | { type: "playPause" }
+  | { type: "setPlaying"; payload: { playing: boolean } }
   | { type: "kill" }
   | { type: "restart" }
   | { type: "jump"; payload: { deltaMs: number } }
@@ -162,6 +244,8 @@ export type Command =
         ended: boolean;
         /** True when reported by the native output window. */
         native: boolean;
+        /** Date.now() when the position was sampled. */
+        atEpochMs?: number;
         /** Set when the media engine refused the file. */
         error?: string;
       };
@@ -178,4 +262,23 @@ export type Command =
   | { type: "refreshSystem" }
   | { type: "openWebControl" }
   | { type: "openWebOutput" }
-  | { type: "openHelp" };
+  | { type: "openHelp" }
+  | { type: "openLogs" }
+  | { type: "syncReport"; payload: { offsetMs: number | null } }
+  | { type: "outputNote"; payload: { text: string | null } }
+  | { type: "clientLog"; payload: { text: string } }
+  | { type: "acceptMain" }
+  | { type: "declineMain" }
+  | { type: "restoreOwnPlaylist" }
+  | { type: "setShowLock"; payload: { enabled: boolean } }
+  | { type: "setPreviewEnabled"; payload: { enabled: boolean } }
+  | { type: "setHints"; payload: { enabled: boolean } }
+  | { type: "setQuickStartSeen"; payload: { seen: boolean } }
+  | { type: "dismissAlert"; payload: { key: string } }
+  | { type: "setSpan"; payload: { indexes: number[] } }
+  | { type: "identifyDisplays" }
+  | { type: "requestQuit" }
+  | { type: "confirmQuit" }
+  | { type: "cancelQuit" }
+  | { type: "checkUpdate" }
+  | { type: "installUpdate" };

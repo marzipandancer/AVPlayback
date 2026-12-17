@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/tauri";
 import { listen } from "@tauri-apps/api/event";
 import type { AppState, Command } from "./types";
 
-export type ViewKind = "control" | "output";
+export type ViewKind = "control" | "output" | "ident";
 
 export const isTauri = "__TAURI_IPC__" in window;
 
@@ -10,8 +10,12 @@ export function detectView(): ViewKind {
   if (isTauri) {
     // The output window is created with the label "output".
     // @tauri-apps/api declares this global; it is set in every Tauri webview.
-    return window.__TAURI_METADATA__?.__currentWindow?.label === "output"
+    const label = window.__TAURI_METADATA__?.__currentWindow?.label ?? "";
+    // "ident-N" windows flash a display's number (Identify displays).
+    return label === "output"
       ? "output"
+      : label.startsWith("ident-")
+      ? "ident"
       : "control";
   }
   return window.location.pathname.toLowerCase().startsWith("/output")
@@ -99,4 +103,11 @@ class WsTransport implements Transport {
 
 export function createTransport(): Transport {
   return isTauri ? new TauriTransport() : new WsTransport();
+}
+
+/** Which display an "ident-N" window stands for (1-based), or 0. */
+export function identNumber(): number {
+  if (!isTauri) return 0;
+  const label = window.__TAURI_METADATA__?.__currentWindow?.label ?? "";
+  return label.startsWith("ident-") ? Number(label.slice(6)) || 0 : 0;
 }

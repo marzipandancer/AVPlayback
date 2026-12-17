@@ -12,7 +12,7 @@
 
 use tauri::{AppHandle, Manager};
 
-use crate::state::{self, Command, Shared};
+use crate::state::{self, Command, Shared, Source};
 
 pub const TCP_PORT: u16 = 4647;
 pub const UDP_PORT: u16 = 7000;
@@ -26,7 +26,16 @@ async fn tcp_listener(app: AppHandle) {
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", TCP_PORT)).await {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("control: could not listen on TCP {TCP_PORT}: {e}");
+            state::set_alert(
+                &app,
+                "control-tcp",
+                Some((
+                    "error",
+                    format!(
+                        "Companion / PlaybackPro control over TCP is off: port {TCP_PORT} is in use by another program ({e}). Close it (PlaybackPro itself, or a second AVPlayback) and restart AVPlayback."
+                    ),
+                )),
+            );
             return;
         }
     };
@@ -53,7 +62,16 @@ async fn udp_listener(app: AppHandle) {
     let sock = match tokio::net::UdpSocket::bind(("0.0.0.0", UDP_PORT)).await {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("control: could not listen on UDP {UDP_PORT}: {e}");
+            state::set_alert(
+                &app,
+                "control-udp",
+                Some((
+                    "error",
+                    format!(
+                        "Companion / PlaybackPro control over UDP is off: port {UDP_PORT} is in use by another program ({e}). Close it and restart AVPlayback."
+                    ),
+                )),
+            );
             return;
         }
     };
@@ -87,16 +105,16 @@ fn handle_payload(app: &AppHandle, text: &str) {
 
 fn apply(app: &AppHandle, code: &str, num: Option<usize>) {
     // A few mappings depend on current state (toggle vs. explicit).
-    let (playing, has_current, current_loop, current_id) = {
+    let (has_current, current_loop, current_id) = {
         let shared = app.state::<Shared>();
-        let st = shared.state.lock().unwrap();
+        let st = shared.st();
         let id = st.transport.current.clone();
         let looping = id
             .as_ref()
             .and_then(|i| st.clips.iter().find(|c| &c.id == i))
             .map(|c| c.looping)
             .unwrap_or(false);
-        (st.transport.playing, id.is_some(), looping, id)
+        (id.is_some(), looping, id)
     };
 
     let cmd: Option<Command> = match code {
@@ -104,8 +122,8 @@ fn apply(app: &AppHandle, code: &str, num: Option<usize>) {
         "TA" => Some(Command::Take { id: None }),
         "KL" => Some(Command::Kill),
         "OP" => has_current.then_some(Command::PlayPause), // pause/play toggle
-        "PA" => (has_current && playing).then_some(Command::PlayPause),
-        "PL" => (has_current && !playing).then_some(Command::PlayPause),
+        "PA" => has_current.then_some(Command::SetPlaying { playing: false }),
+        "PL" => has_current.then_some(Command::SetPlaying { playing: true }),
         // Preview / cue list
         "PR" => Some(Command::SelectDelta { delta: -1 }),
         "NX" => Some(Command::SelectDelta { delta: 1 }),
@@ -142,6 +160,6 @@ fn apply(app: &AppHandle, code: &str, num: Option<usize>) {
     };
 
     if let Some(cmd) = cmd {
-        state::dispatch(app, cmd);
+        state::submit(app, cmd, Source::External);
     }
 }
