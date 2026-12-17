@@ -2201,8 +2201,10 @@ fn apply(app: &AppHandle, cmd: Command, source: Source) {
                 persist = false;
             }
             Command::RequestQuit => {
-                // Nothing on screen: just go. Otherwise ask first.
-                if st.transport.current.is_some() {
+                // Nothing on screen: just go. Otherwise ask first. Asked
+                // twice (Cmd+Q, Cmd+Q) is an answer: the question may be
+                // hidden under a span that covers the control window.
+                if st.transport.current.is_some() && !st.quit_prompt {
                     st.quit_prompt = true;
                 } else {
                     quit = true;

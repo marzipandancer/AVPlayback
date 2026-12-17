@@ -60,6 +60,7 @@ pub fn launch(app: &AppHandle) {
         state::broadcast(app);
     }
     let (target, fullscreen) = target(app);
+    span_checks(app, &target);
 
     // Window creation must happen on the main thread on macOS.
     let handle = app.clone();
@@ -104,7 +105,7 @@ pub fn launch(app: &AppHandle) {
 /// Put the window on its target. Positioning at build time is unreliable
 /// (ignored on macOS), so this runs once the window exists; position comes
 /// before fullscreen so it fills the intended display.
-fn place(app: &AppHandle, w: &tauri::Window, target: &Target, fullscreen: bool) {
+fn place(_app: &AppHandle, w: &tauri::Window, target: &Target, fullscreen: bool) {
     // Test aid: PLAYBACK_OUTPUT_RECT="x,y,width,height" (in points) pins the
     // output window as a plain window, so two test decks on one machine can
     // sit side by side in one screenshot.
@@ -123,13 +124,25 @@ fn place(app: &AppHandle, w: &tauri::Window, target: &Target, fullscreen: bool) 
         }
         Target::Span(ms) => {
             let (pos, size) = span_rect(ms);
+            crate::log::line(
+                "display",
+                &format!(
+                    "span across {} displays ({}): window at {:?}, size {:?}",
+                    ms.len(),
+                    ms.iter()
+                        .map(|m| format!("{} {}x{} at {},{}", m.name, m.width, m.height, m.x, m.y))
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                    pos,
+                    size
+                ),
+            );
             let _ = w.set_fullscreen(false);
             let _ = w.set_decorations(false);
             let _ = w.set_always_on_top(true);
             let _ = w.set_position(pos);
             let _ = w.set_size(size);
-            raise_above_menu_bar(w);
-            check_span_possible(app);
+            cover_span(w, ms);
         }
         // One display only: stay a normal window so it can't bury the
         // control window.
@@ -209,64 +222,125 @@ fn span_rect(ms: &[MonitorInfo]) -> (tauri::Position, tauri::Size) {
     )
 }
 
-/// macOS keeps the menu bar and Dock above ordinary windows, even
-/// always-on-top ones. A span that includes their display has to sit above
-/// them.
+/// macOS won't take a span from the ordinary window calls: it keeps the
+/// window at its old size, tucks it under the menu bar, and keeps the menu
+/// bar and Dock above it. So the frame and the level are set natively, a
+/// moment after the ordinary calls (which are applied late) and once more
+/// for good measure.
+///
+/// Measured 2026-12-17: with "Displays have separate Spaces" ON, macOS
+/// itself drags any window that crosses two displays back onto one of them
+/// within half a second (a bare AppKit window too). Nothing here can stop
+/// that; `spaces_block` tells the operator which setting to change.
 #[cfg(target_os = "macos")]
-fn raise_above_menu_bar(w: &tauri::Window) {
-    use objc::{msg_send, sel, sel_impl};
-    if let Ok(ptr) = w.ns_window() {
-        let ns_window = ptr as cocoa::base::id;
-        // NSScreenSaverWindowLevel.
-        let level: i64 = 1000;
-        unsafe {
-            let _: () = msg_send![ns_window, setLevel: level];
+fn cover_span(w: &tauri::Window, ms: &[MonitorInfo]) {
+    let x0 = ms.iter().map(|m| m.x as f64 / m.scale).fold(f64::MAX, f64::min);
+    let y0 = ms.iter().map(|m| m.y as f64 / m.scale).fold(f64::MAX, f64::min);
+    let x1 = ms.iter().map(|m| (m.x as f64 + m.width as f64) / m.scale).fold(f64::MIN, f64::max);
+    let y1 = ms.iter().map(|m| (m.y as f64 + m.height as f64) / m.scale).fold(f64::MIN, f64::max);
+    let w = w.clone();
+    std::thread::spawn(move || {
+        for wait in [150u64, 500] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            let w2 = w.clone();
+            let _ = w.run_on_main_thread(move || {
+                use cocoa::foundation::{NSPoint, NSRect, NSSize};
+                use objc::{class, msg_send, sel, sel_impl};
+                let Ok(ptr) = w2.ns_window() else { return };
+                let ns_window = ptr as cocoa::base::id;
+                unsafe {
+                    // Cocoa measures up from the bottom of the menu-bar
+                    // display; everything else here measures down from its top.
+                    let screens: cocoa::base::id = msg_send![class!(NSScreen), screens];
+                    let count: u64 = msg_send![screens, count];
+                    if count == 0 {
+                        return;
+                    }
+                    let primary: cocoa::base::id = msg_send![screens, objectAtIndex: 0u64];
+                    let pf: NSRect = msg_send![primary, frame];
+                    let rect = NSRect::new(
+                        NSPoint::new(x0, pf.size.height - y1),
+                        NSSize::new(x1 - x0, y1 - y0),
+                    );
+                    let _: () = msg_send![ns_window, setFrame: rect display: true];
+                    // NSScreenSaverWindowLevel: above the menu bar and Dock.
+                    let _: () = msg_send![ns_window, setLevel: 1000i64];
+                }
+            });
         }
-    }
+    });
 }
 
 #[cfg(not(target_os = "macos"))]
-fn raise_above_menu_bar(_w: &tauri::Window) {}
+fn cover_span(_w: &tauri::Window, _ms: &[MonitorInfo]) {}
 
 /// A Mac shows one window on one display at a time unless "Displays have
 /// separate Spaces" is switched off. Say so rather than leave the operator
 /// wondering why half the wall is dark.
 #[cfg(target_os = "macos")]
-fn check_span_possible(app: &AppHandle) {
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let out = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "com.apple.spaces", "spans-displays"])
-            .output();
-        let spans = out
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
-            .unwrap_or(false);
-        let alert = (!spans).then(|| {
-            (
-                "warn",
-                "Span needs one setting on a Mac: System Settings › Desktop & Dock › turn off “Displays have separate Spaces”, then log out and back in. Until then the picture only appears on one display.".to_string(),
-            )
-        });
-        state::set_alert(&app, "span", alert);
-    });
+fn spaces_block() -> Option<(&'static str, String)> {
+    let out = std::process::Command::new("/usr/bin/defaults")
+        .args(["read", "com.apple.spaces", "spans-displays"])
+        .output();
+    let spans = out
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
+        .unwrap_or(false);
+    (!spans).then(|| {
+        (
+            "warn",
+            "Span needs one setting on a Mac: System Settings › Desktop & Dock › turn off “Displays have separate Spaces”, then log out and back in. Until then the picture only appears on one display.".to_string(),
+        )
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
-fn check_span_possible(app: &AppHandle) {
+fn spaces_block() -> Option<(&'static str, String)> {
+    None
+}
+
+/// Is the control window on one of these displays?
+fn control_on(app: &AppHandle, ms: &[MonitorInfo]) -> bool {
+    let Some(mon) = app
+        .get_window("control")
+        .and_then(|w| w.current_monitor().ok().flatten())
+    else {
+        return false;
+    };
+    let pos = mon.position();
+    ms.iter().any(|m| m.x == pos.x && m.y == pos.y)
+}
+
+/// The two things worth saying about a span as soon as it is chosen, before
+/// anything is launched: a Mac setting that stops it working, and a span
+/// that will cover the control window.
+fn span_checks(app: &AppHandle, target: &Target) {
+    let (is_span, covers) = match target {
+        Target::Span(ms) => (true, control_on(app, ms)),
+        _ => (false, false),
+    };
     let app = app.clone();
-    std::thread::spawn(move || state::set_alert(&app, "span", None));
+    std::thread::spawn(move || {
+        state::set_alert(&app, "span", if is_span { spaces_block() } else { None });
+        state::set_alert(
+            &app,
+            "span-cover",
+            covers.then(|| {
+                (
+                    "warn",
+                    "This span includes the display this window is on, so the output will cover it. Run the show from the web remote, Companion or the hotkeys (they work with the output in front). Esc on the output ends the span.".to_string(),
+                )
+            }),
+        );
+    });
 }
 
 /// Move an already-open output window onto its target (after the operator
 /// picks another display or span, or a display comes back).
 pub fn move_to_target(app: &AppHandle) {
-    let Some(w) = app.get_window("output") else { return };
     let (target, _) = target(app);
-    if !matches!(target, Target::Span(_)) {
-        let app2 = app.clone();
-        std::thread::spawn(move || state::set_alert(&app2, "span", None));
-    }
+    span_checks(app, &target);
+    let Some(w) = app.get_window("output") else { return };
     match &target {
         Target::One(_) => {
             let was_fullscreen = w.is_fullscreen().unwrap_or(false);

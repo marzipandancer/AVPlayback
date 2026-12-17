@@ -69,6 +69,19 @@ export function OutputView({ store }: { store: Store }) {
   // window. Web outputs (unattended LAN displays) stay inert.
   useHotkeys(snap, send, isTauri);
 
+  // A span can cover every display, the control window included. Esc on the
+  // output is the way back (Show Lock refuses it, like any other change to
+  // the output during a show).
+  const spanning = (snap?.state.span.length ?? 0) >= 2;
+  useEffect(() => {
+    if (!isTauri || !spanning) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") send({ type: "setSpan", payload: { indexes: [] } });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [spanning, send]);
+
   const vids = useRef<(VideoWithFrames | null)[]>([null, null]);
   const slots = useRef<Slot[]>([emptySlot(), emptySlot()]);
   /** Which element is the program (the media clock). */
