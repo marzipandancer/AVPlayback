@@ -19,6 +19,7 @@ import {
 } from "../store";
 import { isTauri } from "../transport";
 import { AUDIO, CONTAINERS, VIDEO, testFormats } from "../formats";
+import { HintLayer, QuickStart } from "../hints";
 import type {
   AppState,
   Aspect,
@@ -43,6 +44,24 @@ export function ControlView({ store }: { store: Store }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [modal, setModal] = useState<ModalRequest | null>(null);
   const [formatsOpen, setFormatsOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+
+  // First run on the playback machine: offer the quick start once.
+  const firstRun = isTauri && !!snap && !snap.state.quickStartSeen;
+  useEffect(() => {
+    if (firstRun) setTourOpen(true);
+  }, [firstRun]);
+  const openTour = () => {
+    // The tour points at the transport, which Advanced replaces.
+    setAdvancedOpen(false);
+    setTourOpen(true);
+  };
+  const closeTour = () => {
+    setTourOpen(false);
+    if (snap && !snap.state.quickStartSeen) {
+      send({ type: "setQuickStartSeen", payload: { seen: true } });
+    }
+  };
 
   // Find out what this machine's player really plays (by playing a built-in
   // sample of each kind) and tell the core. The native window only: a phone
@@ -89,7 +108,7 @@ export function ControlView({ store }: { store: Store }) {
   // While a question is on screen, keys answer the question, not the show.
   const pendingMain = !!snap?.state.sync.main && !snap.state.sync.main.accepted;
   const quitPrompt = isTauri && !!snap?.state.quitPrompt;
-  const blocked = !!modal || pendingMain || quitPrompt;
+  const blocked = !!modal || pendingMain || quitPrompt || tourOpen || formatsOpen;
   useHotkeys(snap, send, !blocked);
   useEffect(() => {
     if (!quitPrompt) return;
@@ -212,6 +231,22 @@ export function ControlView({ store }: { store: Store }) {
           >
             Help
           </button>
+          <button
+            className="btn gray"
+            title="A one-minute walk through the window: add clips, open the output, cue, TAKE"
+            onClick={openTour}
+          >
+            Quick Start
+          </button>
+          <button
+            className={"btn gray hints-btn" + (state.hintsEnabled ? " on" : "")}
+            title="Hints are the pop-up explanations you get by resting the pointer on a control, like this one. Click to switch them off"
+            onClick={() =>
+              send({ type: "setHints", payload: { enabled: !state.hintsEnabled } })
+            }
+          >
+            Hints: {state.hintsEnabled ? "On" : "Off"}
+          </button>
         </div>
         <div className="wordmark" aria-hidden>
           <span className="wordmark-mono">▶</span>AVPlayback
@@ -226,6 +261,9 @@ export function ControlView({ store }: { store: Store }) {
       {isTauri && <DurationProber state={state} send={send} />}
 
       {formatsOpen && <FormatsModal state={state} onClose={() => setFormatsOpen(false)} />}
+
+      <HintLayer enabled={state.hintsEnabled && !tourOpen} />
+      {tourOpen && !quitPrompt && !pendingMain && <QuickStart onClose={closeTour} />}
 
       {!connected && <div className="disconnected-banner">Reconnecting…</div>}
 

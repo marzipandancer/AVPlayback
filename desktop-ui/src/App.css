@@ -1334,3 +1334,81 @@ button.preview-badge {
   flex: 1;
   white-space: normal;
 }
+
+/* --------------------------------------------------------------------------
+   Hints and the quick start
+   -------------------------------------------------------------------------- */
+
+.hint-bubble {
+  position: fixed;
+  z-index: 80;
+  box-sizing: border-box;
+  padding: 8px 11px;
+  border-radius: 7px;
+  background: #101418;
+  border: 1px solid var(--amber);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.hints-btn.on {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+.tour-dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.66);
+}
+/* The spotlight: a clear box whose shadow darkens everything around it. */
+.tour-spot {
+  position: absolute;
+  border-radius: 9px;
+  border: 2px solid var(--amber);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.66);
+  pointer-events: none;
+}
+.tour-card {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 16px 18px;
+  border-radius: 10px;
+  background: #1d232b;
+  border: 2px solid #ffffff;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.7);
+  color: #ffffff;
+}
+.tour-card h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  color: var(--amber);
+}
+.tour-card p {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #e4e4e4;
+}
+.tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tour-count {
+  flex: 1;
+  font-size: 12px;
+  color: #9aa3ad;
+}
