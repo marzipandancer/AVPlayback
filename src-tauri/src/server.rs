@@ -94,6 +94,7 @@ pub fn restart(app: AppHandle) {
                 )
                 .route("/help", get(help_handler))
                 .route("/format-samples/:name", get(sample_handler))
+                .route("/streamdeck-plugin", get(streamdeck_handler))
                 .fallback(static_handler)
                 .with_state(app2.clone());
 
@@ -368,6 +369,24 @@ async fn static_handler(uri: Uri) -> impl IntoResponse {
         )
             .into_response(),
     }
+}
+
+/// The Stream Deck plugin, built by `streamdeck/build.sh`. The app carries it
+/// so the guide can hand it over: no store, no repository to find.
+const STREAMDECK_PLUGIN: &[u8] =
+    include_bytes!("../../streamdeck/com.avplayback.streamdeck.streamDeckPlugin");
+
+async fn streamdeck_handler() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"com.avplayback.streamdeck.streamDeckPlugin\"",
+            ),
+        ],
+        STREAMDECK_PLUGIN,
+    )
 }
 
 async fn help_handler(State(app): State<AppHandle>) -> impl IntoResponse {

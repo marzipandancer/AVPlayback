@@ -6,35 +6,55 @@
 <title>AVPlayback — User Guide</title>
 <style>
   body { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
-         background: #333; color: #eee; max-width: 760px; margin: 0 auto;
+         background: #333; color: #eee; max-width: 800px; margin: 0 auto;
          padding: 24px 18px 60px; line-height: 1.55; }
   h1 { font-size: 28px; } h1 .mono { color: #66aaff; }
-  h2 { font-size: 18px; background: #003366; padding: 5px 10px; border-radius: 4px; margin-top: 30px; }
+  h2 { font-size: 18px; background: #003366; padding: 5px 10px; border-radius: 4px; margin-top: 30px;
+       scroll-margin-top: 44px; }
+  h3 { font-size: 15px; margin: 18px 0 4px; color: #9cc8ff; }
   code, kbd { background: #111; border: 1px solid #555; border-radius: 4px; padding: 1px 6px;
         font-family: ui-monospace, monospace; font-size: 13px; }
   kbd { background: #222; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  td, th { border: 1px solid #555; padding: 5px 9px; text-align: left; }
+  td, th { border: 1px solid #555; padding: 5px 9px; text-align: left; vertical-align: top; }
   th { background: #222; }
+  a { color: #8ec5ff; }
   .note { color: #ffcc00; font-size: 14px; }
+  .warn { background: rgba(224, 82, 82, .16); border: 1px solid #a04040; border-radius: 4px;
+          padding: 8px 12px; font-size: 14px; }
+  nav { position: sticky; top: 0; background: #2a2a2a; border-bottom: 1px solid #555; margin: 0 -18px;
+        padding: 7px 18px; font-size: 13px; white-space: nowrap; overflow-x: auto; }
+  nav a { margin-right: 14px; text-decoration: none; }
+  .ok { color: #7fdc94; } .no { color: #ff9a8f; }
 </style>
 </head>
 <body>
 <h1><span class="mono">▶</span>AVPlayback — User Guide</h1>
+<nav>
+  <a href="#start">Quick start</a><a href="#ends">Clip ends</a><a href="#formats">Formats</a>
+  <a href="#trim">Trim &amp; levels</a><a href="#safety">Show Lock</a><a href="#displays">Displays</a>
+  <a href="#hotkeys">Hotkeys</a><a href="#streamdeck">Stream Deck</a><a href="#control">Companion</a>
+  <a href="#backup">Backup</a><a href="#remote">Remote</a><a href="#fixes">Fixes</a>
+</nav>
 <p>AVPlayback is playlist video playback for live events: cue clips on the control
 surface, punch <b>TAKE</b>, and the program output plays them full screen on the
-selected display. Any browser on the network can mirror the control surface or
-the output.</p>
+selected display. The output only ever shows picture: every message, warning and
+control stays on the control window. Any browser on the network can mirror the
+control surface or the output.</p>
 
-<h2>Quick Start</h2>
+<h2 id="start">Quick Start</h2>
 <ol>
   <li>Drop video files anywhere on the control window (or click <b>Add Files…</b>).</li>
-  <li>Click a clip to <b>cue</b> it (blue outline). Double-click to play it immediately.</li>
-  <li>Press <b>TAKE</b> (or <kbd>Space</kbd>). The output window opens by itself if it isn't already up.</li>
-  <li><b>KILL</b> (<kbd>K</kbd>) cuts to black instantly. <b>Pause/Resume</b> is <kbd>P</kbd>.</li>
+  <li>Click <b>Launch Output</b>. The program window opens fullscreen on the second display.</li>
+  <li>Click a clip to <b>cue</b> it. Double-click to play it immediately.</li>
+  <li>Press <b>TAKE</b> (or <kbd>Space</kbd>). <b>KILL</b> (<kbd>K</kbd>) cuts to black.
+      <b>Pause/Resume</b> is <kbd>P</kbd>.</li>
 </ol>
+<p><b>Quick Start</b> at the bottom of the window walks through this on the real
+controls in about a minute; it opens by itself the first time the app runs.
+<b>Hints</b> beside it switches the pop-up explanation on every control on or off.</p>
 
-<h2>When A Clip Ends</h2>
+<h2 id="ends">When A Clip Ends</h2>
 <table>
   <tr><th>Mode</th><th>Behavior</th></tr>
   <tr><td>Hold</td><td>Pause on the last frame (default)</td></tr>
@@ -47,10 +67,54 @@ the output.</p>
 whatever the end mode. Now Playing shows <b>⟳ LOOP</b> beside the status
 while it plays.</p>
 
-<h2>Trim, Rehearsal &amp; Levels</h2>
+<h2 id="formats">Formats: what plays, and what to do when a file doesn't</h2>
+<p><b>The safe bet on every machine is H.264 video with AAC sound in an
+<code>.mp4</code> or <code>.mov</code>.</b> Everything else depends on the
+computer. The <b>Formats</b> button above the playlist shows the list for
+<i>this</i> computer. It isn't a guess: the app plays a tiny built-in sample
+of each format when it starts and lists what actually played.</p>
+<p>AVPlayback checks every clip you add, and again by really decoding it.
+Select a clip to see the result under the playlist:</p>
+<table>
+  <tr><th>Badge</th><th>Meaning</th></tr>
+  <tr><td><span class="ok">PLAYS HERE</span></td><td>Picture and sound decode on this computer.</td></tr>
+  <tr><td class="note">NO SOUND HERE</td><td>The picture plays; the sound format doesn't (DTS, for example).</td></tr>
+  <tr><td class="note">FILE IS CUT SHORT</td><td>The file ends before it should: a download or copy that didn't finish.</td></tr>
+  <tr><td><span class="no">WON'T PLAY HERE</span></td><td>With the reason in plain words: the container
+      (<code>.mkv</code>, <code>.avi</code>), the video format, or a file that isn't where the playlist says.</td></tr>
+</table>
+<p>In the playlist a clip that won't play shows <b>⚠ won't play</b> instead of a
+duration, and a clip with a warning has <b>⚠</b> before its duration. Find out
+at load-in, not on the take.</p>
+<h3>Convert</h3>
+<p>When a file won't play, the same strip offers the fix. No HandBrake trip:</p>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>How long</th></tr>
+  <tr><td>Convert (rewrap, fast)</td><td>Moves the same picture into an <code>.mp4</code>, untouched. For
+      <code>.mkv</code> and <code>.avi</code> files whose video is already a format this computer plays.</td><td>Seconds</td></tr>
+  <tr><td>Convert to H.264</td><td>Re-encodes at high quality with a keyframe every second. For WMV, DNxHR,
+      MPEG-2 and anything else.</td><td>Around real time or faster</td></tr>
+  <tr><td>Make a trimmed copy</td><td>For a looping clip with in/out points: a new file of just that part,
+      so the loop is seamless.</td><td>Short</td></tr>
+  <tr><td>Re-encode for fast jumps</td><td>Offered when a file has keyframes many seconds apart, which makes
+      jumps and restarts slow.</td><td>Around real time</td></tr>
+</table>
+<p>The converted file is saved beside the original as
+<code>name.avplayback.mp4</code> and the playlist switches to it. <b>The original
+is never changed or deleted.</b> A clip that is on the output can't be converted
+until it is off, and Show Lock blocks converting.</p>
+<p class="note">Convert needs <b>ffmpeg</b> on the computer. The Formats panel says
+whether it was found and how to install it if not
+(<code>brew install ffmpeg</code> on a Mac, <code>winget install ffmpeg</code> on
+Windows). Without it the app still plays and still tells you why a file won't,
+with less detail.</p>
+<p>A web remote in Chrome can't show ProRes, so a ProRes clip previews only on
+the playback computer's own windows. It still plays on the output.</p>
+
+<h2 id="trim">Trim, Rehearsal &amp; Levels</h2>
 <ul>
   <li><b>In/out points:</b> play or scrub to the spot, press <kbd>I</kbd>
-      (Mark In) or <kbd>O</kbd> (Mark Out) — or use the buttons under the
+      (Mark In) or <kbd>O</kbd> (Mark Out), or use the buttons under the
       transport. Timecodes, playlist totals and end-of-clip behavior follow
       the trim; markers appear on the progress bar. <b>Clear</b> removes them.</li>
   <li><b>Rehearsal jumps:</b> <b>Last 30 / 20 / 10</b> jump to that many
@@ -61,7 +125,51 @@ while it plays.</p>
       apply to the output and the preview.</li>
 </ul>
 
-<h2>Default Hotkeys</h2>
+<h2 id="safety">Show Lock and show safety</h2>
+<p><b>🔒 Show Lock</b> (bottom of the window) is for when the show is set.
+TAKE, Pause, KILL, cueing and audio levels keep working. Everything that could
+change the picture by accident is blocked until you unlock: restart, jumps and
+scrubbing, trims, removing or reordering clips, end mode, aspect and scale,
+display and network settings, converting, updating. It applies to every way
+in: the window, hotkeys, web remotes, Stream Deck and Companion.</p>
+<ul>
+  <li><b>Messages stay off the screen.</b> A file that fails, a port in use, a
+      playlist that couldn't be saved, an output window that closed: each shows
+      as a strip at the top of the control window, never on the output.</li>
+  <li><b>TAKE with nothing cued does nothing</b>, so a stray <kbd>Space</kbd>
+      after the last clip can't put the opener back up. Two takes inside a third
+      of a second count as one.</li>
+  <li><b>Quitting while a clip is on the output asks first</b> (Keep Running / Quit).</li>
+  <li><b>The computer stays awake</b> while AVPlayback is open: no display sleep,
+      no screen saver.</li>
+  <li><b>Updates are never installed by themselves.</b> The app only says one is
+      available (⚙ → Updates).</li>
+  <li><b>Everything is logged</b>: every command, where it came from, link events
+      and errors, in a dated file. ⚙ → This Machine → Show Log.</li>
+</ul>
+
+<h2 id="displays">Displays, and one canvas across several</h2>
+<p>⚙ → <b>Output Display</b> picks the display the output opens on.
+<b>Identify</b> puts each display's number on that display for a few seconds.
+The choice is remembered by the display itself, not its position in the list,
+so it survives a re-plug or a different port. If the chosen display isn't
+connected the app says so and uses another until it is back; pulling a cable
+during the show moves the output rather than losing it.</p>
+<h3>Span Displays as One Canvas</h3>
+<p>For an LED wall or a blend fed by two outputs: tick <b>Span Displays as One
+Canvas</b>, tick the displays, and the output covers all of them as a single
+picture. It works with any outputs the computer sees as separate displays: a
+dock, USB-C adapters, or the ports of a graphics card. Arrange the displays
+edge to edge in the system's display settings first, at the same scaling.</p>
+<p class="warn"><b>On a Mac, switch off “Displays have separate Spaces”</b>
+(System Settings → Desktop &amp; Dock → Mission Control), then log out and back
+in. While it is on, macOS won't let one window cross two displays and pulls the
+output back onto one. AVPlayback warns when it sees the setting on.</p>
+<p>If the canvas covers the display the control window is on, the app warns
+you: run the show from a web remote, Stream Deck, Companion or the hotkeys.
+<kbd>Esc</kbd> on the output ends the span.</p>
+
+<h2 id="hotkeys">Default Hotkeys</h2>
 <table>
   <tr><td><kbd>Space</kbd></td><td>Take (play the cued clip)</td>
       <td><kbd>P</kbd></td><td>Pause / Resume</td></tr>
@@ -71,17 +179,40 @@ while it plays.</p>
       <td><kbd>←</kbd> / <kbd>→</kbd></td><td>Jump ±10 seconds</td></tr>
   <tr><td><kbd>L</kbd></td><td>Launch output window</td>
       <td><kbd>F</kbd></td><td>Toggle fullscreen</td></tr>
+  <tr><td><kbd>I</kbd> / <kbd>O</kbd></td><td>Mark in / out</td>
+      <td><kbd>Esc</kbd> (on the output)</td><td>End a span</td></tr>
 </table>
 <p>All bindings are configurable in Advanced Settings (⚙). They work in the
-control window and the output window, whichever control you clicked last.
+control window and the output window, whichever you clicked last.
 Only a text field you're typing in keeps the keys.</p>
 
-<h2>External Control (PlaybackPro-compatible)</h2>
+<h2 id="streamdeck">Stream Deck (direct, no Companion)</h2>
+<p>AVPlayback has its own Stream Deck plugin. It isn't in Elgato's store; the
+app carries it. <b><a href="/streamdeck-plugin">Download the Stream Deck
+plugin</a></b> on the computer the Stream Deck is plugged into, double-click the
+file, and Stream Deck asks to install it. Then drag keys from the
+<b>AVPlayback</b> group onto a page. (Stream Deck 6.5 or newer, Mac or Windows.)</p>
+<table>
+  <tr><th>Key</th><th>Press</th><th>Shows</th></tr>
+  <tr><td>Take</td><td>Cued clip to the output</td><td>The cued clip's name</td></tr>
+  <tr><td>Pause / Resume</td><td>Hold or carry on</td><td>Amber PAUSE while playing, blue RESUME while paused</td></tr>
+  <tr><td>Kill</td><td>Black</td><td>Bright red while a clip is on the output</td></tr>
+  <tr><td>Clip</td><td>Take (or cue) clip number N</td><td>The clip's name; red and ON AIR while it is on the
+      output; an amber frame while cued; “won't play” in amber</td></tr>
+  <tr><td>Time Remaining</td><td>(a display)</td><td>Countdown: amber in the last 30 s, red in the last 10</td></tr>
+  <tr><td>Cue Next / Previous, Restart, Last Seconds, Show Lock</td><td>As named</td><td>“locked” while Show Lock blocks them</td></tr>
+</table>
+<p>Select any AVPlayback key to set the deck's address: leave
+<code>127.0.0.1</code> when AVPlayback is on the same computer, or type the
+Server IP from the bottom of its window. One address serves every key. A key
+with no connection is grey and says <b>no link</b>.</p>
+
+<h2 id="control">Companion and other controllers (PlaybackPro-compatible)</h2>
 <p>AVPlayback speaks DT Videolabs PlaybackPro Plus's network protocol:
 raw ASCII commands, no terminators, over <b>TCP port 4647</b> or
 <b>UDP port 7000</b>. In <b>Bitfocus Companion</b>, add a connection of type
 <i>“DT Videolabs PlaybackPro Plus”</i>, point it at this machine's IP, pick
-TCP or UDP — the stock module drives AVPlayback with no changes.</p>
+TCP or UDP, and the stock module drives AVPlayback with no changes.</p>
 <table>
   <tr><th>Command</th><th>Action</th><th>Command</th><th>Action</th></tr>
   <tr><td><code>TA</code></td><td>Take</td><td><code>KL</code></td><td>Kill to black</td></tr>
@@ -95,53 +226,69 @@ TCP or UDP — the stock module drives AVPlayback with no changes.</p>
 <p>Unsupported PlaybackPro commands (preview transport, fade/timing trims,
 <code>SA</code>) are accepted and ignored, so controller salvos never fail.
 A richer JSON command set is also available over the WebSocket at
-<code>/ws</code> — every action in the UI is a one-line JSON message.</p>
+<code>/ws</code>: every action in the UI is a one-line JSON message.</p>
+<p class="note">Driving a main and a backup: send commands to the <b>main only</b>
+and let Backup Sync pass them on. The backup doesn't need its own buttons.</p>
 
-<h2>Backup Sync — the backup is a perfect copy</h2>
+<h2 id="backup">Backup Sync: the backup is a copy that rolls with the main</h2>
 <p>Every AVPlayback deck announces itself on the network (UDP port 3101).
-On the <b>main</b> deck, pick the backup in the <b>Backup Sync</b> dropdown.
-From that moment the backup is maintained entirely from the main deck:</p>
+On the <b>main</b> deck, pick the backup in the <b>Backup Sync</b> dropdown
+(or <i>Type an address…</i> if it isn't listed). The <b>backup's operator
+clicks Accept</b> once; a deck is never taken over without that. From then on
+the backup is maintained from the main deck:</p>
 <ul>
   <li><b>Media copies itself.</b> Clips the backup doesn't have are pushed
       to it over the network (watch the progress next to the dropdown:
       “uploading 1/3 … (45%)” → “mirrored”). Big ProRes files take as long
-      as the network takes — do it before doors.</li>
+      as the network takes: do it before doors.</li>
   <li><b>Playlist follows.</b> Order, in/out trims, loops, and per-clip
       levels copy over on every change, automatically.</li>
   <li><b>Transport sync-rolls.</b> Take, kill, pause, seeks, cueing and the
-      end-of-clip mode mirror instantly.</li>
+      end-of-clip mode mirror at once. The two decks then keep comparing
+      clocks, and <b>the backup is the one that adjusts</b>: it eases its own
+      speed by a hair until it is level with the main, without a visible jump.
+      The main never changes to suit the backup.</li>
 </ul>
-<p>The backup deck needs <i>zero</i> configuration — leave its own dropdown on
-<i>None&nbsp;(solo)</i>. Geometry, master volume and output-display selection
-stay per-deck, since they belong to each machine's projector and audio
-chain. Note that selecting a deck as your backup replaces its playlist with
-the mirror.</p>
+<p>The main's sync row reads <b>sync-rolling · backup level</b> (or “3 ms
+ahead / behind”). The backup shows a <b>BACKUP of …</b> banner with the same
+number and a <b>Stop Following</b> button, which leaves it playing what it is
+playing. Afterwards <b>Restore My Playlist</b> brings back the playlist the
+backup had before it was linked.</p>
+<p>Geometry, master volume and output-display selection stay per-deck, since
+they belong to each machine's projector and audio chain. Both decks should run
+the same version; the main warns when they don't.</p>
 
-<h2>Remote Access</h2>
+<h2 id="remote">Remote Access</h2>
 <p>Any device on the same network can open:</p>
 <p>Control surface: <code>http://10.1.10.140:3100/control</code><br>
 Program output / confidence monitor: <code>http://10.1.10.140:3100/output</code></p>
-<p class="note">Browsers block unmuted autoplay — a web output view shows
+<p class="note">Browsers block unmuted autoplay: a web output view shows
 “Click to start playback” once; click it and it will follow every Take from
 then on.</p>
 
-<h2>Formats</h2>
-<p>AVPlayback plays what the platform's media engine plays. On a Mac that is
-AVFoundation, so <b>ProRes .mov files play natively with hardware decode</b>,
-alongside H.264 and HEVC. H.264/AAC in <code>.mp4</code>/<code>.mov</code>
-(ideally with <code>faststart</code>) is the safe bet everywhere — it is also
-what web-remote previews in Chrome can render; ProRes shows only on the
-playback machine's own windows.</p>
-
-<h2>Troubleshooting</h2>
-<ul>
-  <li><b>Clip shows “missing”</b> — the file moved since it was added. Put it
-      back or re-add it. Playlists store paths, not copies.</li>
-  <li><b>No remote access</b> — check the Server IP in the footer and that the
-      machines share a network. The port (default 3100) is configurable in
-      Advanced Settings.</li>
-  <li><b>Black output but timers running</b> — the clip's codec isn't playable;
-      the output shows a “Cannot play” notice. Transcode to H.264.</li>
-</ul>
+<h2 id="fixes">Troubleshooting</h2>
+<table>
+  <tr><th>What you see</th><th>What to do</th></tr>
+  <tr><td>⚠ won't play</td><td>Select the clip: the strip under the playlist says why and offers Convert.</td></tr>
+  <tr><td>Clip shows “missing”</td><td>The file moved since it was added. Put it back or re-add it. Playlists
+      store paths, not copies.</td></tr>
+  <tr><td>Picture but no sound</td><td>The clip says NO SOUND HERE when its sound format doesn't decode: Convert
+      fixes it. Otherwise check the clip's own level, the master volume, and the computer's sound output.</td></tr>
+  <tr><td>Jumps or restarts take a second or more</td><td>The file has keyframes far apart. Select it and use
+      <b>Re-encode for fast jumps</b>.</td></tr>
+  <tr><td>A loop hitches where it wraps</td><td>Use <b>Make a trimmed copy</b> on the looping clip.</td></tr>
+  <tr><td>Span only covers one display (Mac)</td><td>Switch off “Displays have separate Spaces”, log out and in.</td></tr>
+  <tr><td>Output is on the wrong display</td><td>⚙ → Output Display → Identify, pick the number, Update.</td></tr>
+  <tr><td>A red strip says a port is in use</td><td>Another copy of AVPlayback, or another program, has it. Close
+      the other one, or change the port in ⚙ → Network Configuration.</td></tr>
+  <tr><td>No remote access</td><td>Check the Server IP in the footer and that the machines share a network.
+      The port (default 3100) is configurable in Advanced Settings.</td></tr>
+  <tr><td>Backup “Not linked”</td><td>The backup's operator has to click Accept. If it was declined, pick it
+      again on the main.</td></tr>
+  <tr><td>Stream Deck keys say “no link”</td><td>AVPlayback isn't running, or the address in the key's settings
+      is wrong.</td></tr>
+  <tr><td>A control does nothing</td><td>Show Lock is on (🔒, bottom of the window).</td></tr>
+  <tr><td>Something odd happened</td><td>⚙ → This Machine → Show Log. The day's file has every command and error.</td></tr>
+</table>
 </body>
 </html>

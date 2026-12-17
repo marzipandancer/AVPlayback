@@ -323,7 +323,7 @@ function press(context, payload) {
       ok = send("kill");
       break;
     case "restart":
-      ok = send("restart");
+      ok = !state || !state.showLock ? send("restart") : false;
       break;
     case "next":
       ok = send("selectDelta", { delta: 1 });
@@ -337,7 +337,7 @@ function press(context, payload) {
       break;
     }
     case "last":
-      ok = send("jumpToEnd", { offsetMs: Math.max(1, Number(settings.seconds) || 30) * 1000 });
+      ok = state && state.showLock ? false : send("jumpToEnd", { offsetMs: Math.max(1, Number(settings.seconds) || 30) * 1000 });
       break;
     case "lock":
       ok = send("setShowLock", { enabled: !(state && state.showLock) });
@@ -457,7 +457,10 @@ function look(key) {
       return onProgram
         ? { bg: "#b3261e", lines: [{ text: "KILL", size: 40 }] }
         : { bg: "#3a1512", fg: "#b08a86", lines: [{ text: "KILL", size: 40 }], foot: "black" };
+    // Show Lock blocks restarts and jumps in the app: the key says so
+    // instead of looking live and doing nothing.
     case "restart":
+      if (state.showLock) return { bg: "#26292e", fg: "#8a8f96", lines: [{ text: "RESTART", size: 24 }], foot: "locked" };
       return { bg: "#3a3f46", fg: onProgram ? "#ffffff" : "#8a8f96", lines: [{ text: "RESTART", size: 24 }] };
     case "next":
       return { bg: "#3a3f46", lines: [{ text: "CUE", size: 24 }, { text: "NEXT ▼", size: 24 }] };
@@ -465,6 +468,7 @@ function look(key) {
       return { bg: "#3a3f46", lines: [{ text: "CUE", size: 24 }, { text: "PREV ▲", size: 24 }] };
     case "last": {
       const n = Number(s.seconds) || 30;
+      if (state.showLock) return { bg: "#26292e", fg: "#8a8f96", lines: [{ text: "LAST", size: 26 }, { text: String(n), size: 26 }], foot: "locked" };
       return { bg: "#3a3f46", fg: onProgram ? "#ffffff" : "#8a8f96", lines: [{ text: "LAST", size: 26 }, { text: String(n), size: 26 }] };
     }
     case "lock":
