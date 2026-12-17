@@ -1,0 +1,193 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "AVPlayback",
+  "Version": "0.2.0.0",
+  "Author": "AVPlayback",
+  "Description": "Run an AVPlayback deck from Stream Deck keys: Take, Pause, Kill, clip buttons that light up when their clip is on the output, and a countdown. Talks straight to AVPlayback on this computer or another one on the network. No Companion needed.",
+  "Category": "AVPlayback",
+  "CategoryIcon": "img/category",
+  "Icon": "img/plugin",
+  "URL": "https://github.com/marzipandancer/AVPlayback",
+  "CodePath": "bin/plugin.js",
+  "PropertyInspectorPath": "ui/inspector.html",
+  "UUID": "com.avplayback.streamdeck",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "10.15"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Nodejs": {
+    "Version": "20"
+  },
+  "Actions": [
+    {
+      "UUID": "com.avplayback.streamdeck.take",
+      "Name": "Take",
+      "Tooltip": "Put the cued clip on the output from its start. Shows the cued clip's name.",
+      "Icon": "img/act-take",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.playpause",
+      "Name": "Pause / Resume",
+      "Tooltip": "Hold the picture on the output, or carry on.",
+      "Icon": "img/act-playpause",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.kill",
+      "Name": "Kill",
+      "Tooltip": "Cut the output to black.",
+      "Icon": "img/act-kill",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.restart",
+      "Name": "Restart",
+      "Tooltip": "Play the clip on the output again from its start.",
+      "Icon": "img/act-restart",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.clip",
+      "Name": "Clip",
+      "Tooltip": "Take (or cue) one clip of the playlist by its number. The key shows the clip's name, turns red while it is on the output and gets an amber frame while it is cued.",
+      "Icon": "img/act-clip",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.next",
+      "Name": "Cue Next",
+      "Tooltip": "Move the cue to the next clip.",
+      "Icon": "img/act-next",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.prev",
+      "Name": "Cue Previous",
+      "Tooltip": "Move the cue to the previous clip.",
+      "Icon": "img/act-prev",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.last",
+      "Name": "Last Seconds",
+      "Tooltip": "Jump to the last 30 (or any number of) seconds of the clip on the output, for rehearsing an ending.",
+      "Icon": "img/act-last",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.time",
+      "Name": "Time Remaining",
+      "Tooltip": "A countdown for the clip on the output: amber in the last 30 seconds, red in the last 10.",
+      "Icon": "img/act-time",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.avplayback.streamdeck.lock",
+      "Name": "Show Lock",
+      "Tooltip": "Switch Show Lock on or off.",
+      "Icon": "img/act-lock",
+      "Controllers": [
+        "Keypad"
+      ],
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "img/key",
+          "ShowTitle": false
+        }
+      ]
+    }
+  ]
+}

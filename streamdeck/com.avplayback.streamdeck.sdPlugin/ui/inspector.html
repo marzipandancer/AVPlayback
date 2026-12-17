@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AVPlayback</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #2d2d2d; color: #d8d8d8;
+    font: 12px/1.4 -apple-system, "Segoe UI", Arial, sans-serif; }
+  body { padding: 10px 14px 16px; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .row > label { width: 92px; text-align: right; color: #9a9a9a; flex-shrink: 0; }
+  input, select { flex: 1; min-width: 0; background: #3d3d3d; color: #ffffff; border: 1px solid #505050;
+    border-radius: 3px; padding: 5px 6px; font: inherit; }
+  input:focus, select:focus { outline: none; border-color: #f2b134; }
+  input.port { flex: 0 0 64px; }
+  h3 { margin: 14px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #f2b134;
+    border-bottom: 1px solid #444; padding-bottom: 3px; }
+  .status { margin: 8px 0 0 102px; padding: 5px 8px; border-radius: 3px; font-weight: 600; }
+  .status.ok { background: #173d1f; color: #9fe0ae; }
+  .status.off { background: #4a1c18; color: #ffb0a8; }
+  .note { margin: 6px 0 0 102px; color: #9a9a9a; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div id="for-clip" hidden>
+    <h3>This key</h3>
+    <div class="row"><label for="clip">Clip</label><select id="clip"></select></div>
+    <div class="row"><label for="onPress">On press</label>
+      <select id="onPress"><option value="take">Take it (straight to the output)</option><option value="cue">Cue it (then press Take)</option></select></div>
+  </div>
+  <div id="for-last" hidden>
+    <h3>This key</h3>
+    <div class="row"><label for="seconds">Seconds</label><input id="seconds" type="number" min="1" max="600" step="1"></div>
+    <div class="note">Jumps to this many seconds before the end of the clip on the output.</div>
+  </div>
+  <div id="for-time" hidden>
+    <h3>This key</h3>
+    <div class="row"><label for="show">Show</label>
+      <select id="show"><option value="remaining">Time remaining</option><option value="elapsed">Time elapsed</option></select></div>
+  </div>
+
+  <h3>AVPlayback deck (all keys)</h3>
+  <div class="row"><label for="host">Address</label><input id="host" placeholder="127.0.0.1" spellcheck="false">
+    <input id="port" class="port" type="number" min="1" max="65535" placeholder="3100"></div>
+  <div id="status" class="status off">Looking for AVPlayback…</div>
+  <div class="note">Leave 127.0.0.1 when AVPlayback runs on this computer. For another computer, use the
+    Server IP shown at the bottom of its window. Every AVPlayback key uses this one address.</div>
+
+<script>
+// Stream Deck calls this once the page has loaded.
+let ws = null, uuid = null, action = null, settings = {};
+const $ = (id) => document.getElementById(id);
+const send = (obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
+
+function connectElgatoStreamDeckSocket(port, inUuid, registerEvent, info, actionInfo) {
+  uuid = inUuid;
+  const ai = JSON.parse(actionInfo);
+  action = ai.action;
+  settings = ai.payload.settings || {};
+  const kind = action.split(".").pop();
+  const block = $("for-" + kind);
+  if (block) block.hidden = false;
+  $("onPress").value = settings.onPress || "take";
+  $("seconds").value = settings.seconds || 30;
+  $("show").value = settings.show || "remaining";
+  fillClips([]);
+
+  ws = new WebSocket("ws://127.0.0.1:" + port);
+  ws.onopen = () => {
+    send({ event: registerEvent, uuid });
+    send({ event: "getGlobalSettings", context: uuid });
+    send({ action, context: uuid, event: "sendToPlugin", payload: { ask: "status" } });
+  };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.event === "didReceiveGlobalSettings") {
+      const g = msg.payload.settings || {};
+      if (document.activeElement !== $("host")) $("host").value = g.host || "";
+      if (document.activeElement !== $("port")) $("port").value = g.port || "";
+    } else if (msg.event === "sendToPropertyInspector") {
+      const p = msg.payload || {};
+      const s = $("status");
+      s.className = "status " + (p.linked ? "ok" : "off");
+      s.textContent = p.linked
+        ? "Connected to AVPlayback " + (p.version || "") + " at " + p.address
+        : "No AVPlayback at " + p.address + ". Is it running, and is the address right?";
+      fillClips(p.clips || []);
+    }
+  };
+}
+
+// The clip picker lists the playlist when the deck is reachable, and plain
+// numbers when it isn't, so keys can be set up before the show file exists.
+function fillClips(names) {
+  const sel = $("clip");
+  const want = String(settings.clip || 1);
+  const count = Math.max(names.length, Number(want), 24);
+  sel.innerHTML = "";
+  for (let n = 1; n <= count; n++) {
+    const o = document.createElement("option");
+    o.value = String(n);
+    o.textContent = names[n - 1] ? n + ". " + names[n - 1] : String(n);
+    sel.appendChild(o);
+  }
+  sel.value = want;
+}
+
+function saveKey() {
+  settings = { ...settings, clip: Number($("clip").value) || 1, onPress: $("onPress").value,
+    seconds: Number($("seconds").value) || 30, show: $("show").value };
+  send({ action, context: uuid, event: "setSettings", payload: settings });
+}
+function saveDeck() {
+  send({ context: uuid, event: "setGlobalSettings",
+    payload: { host: $("host").value.trim() || "127.0.0.1", port: Number($("port").value) || 3100 } });
+  // The plugin hears about global settings only when asked.
+  send({ action, context: uuid, event: "sendToPlugin", payload: { ask: "reload" } });
+}
+for (const id of ["clip", "onPress", "seconds", "show"]) $(id).addEventListener("change", saveKey);
+for (const id of ["host", "port"]) $(id).addEventListener("change", saveDeck);
+</script>
+</body>
+</html>
